@@ -1,0 +1,46 @@
+appId: com.auralis.player
+productName: Auralis
+copyright: Copyright © 2026 Auralis Contributors
+directories:
+  buildResources: build
+  output: release
+files:
+  - out/**
+  - package.json
+  - resources/**
+extraResources:
+  - from: resources
+    to: resources
+    filter:
+      - '**/*'
+asarUnpack:
+  - resources/**
+  - node_modules/sql.js/dist/sql-wasm.wasm
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+nsis:
+  artifactName: Auralis-${version}-setup.${ext}
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Auralis
+  uninstallDisplayName: Auralis
+  deleteAppDataOnUninstall: false
+portable:
+  artifactName: Auralis-${version}-portable.${ext}
+publish:
+  provider: github
+  owner: ecn2012
+  repo: auralis
+  releaseType: release
+extraMetadata:
+  main: out/main/index.js
