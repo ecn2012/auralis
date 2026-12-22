@@ -1,0 +1,366 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import {
+  Activity,
+  Heart,
+  ListMusic,
+  Loader2,
+  Maximize2,
+  Mic2,
+  Pause,
+  PictureInPicture2,
+  Play,
+  Repeat,
+  Repeat1,
+  Shuffle,
+  SkipBack,
+  SkipForward,
+  Timer,
+  Volume1,
+  Volume2,
+  VolumeX,
+  X
+} from 'lucide-react'
+import { usePlayer } from '../store/player'
+import { useUI } from '../store/ui'
+import { Artwork } from './Artwork'
+import { cn, coverSrc, formatTime, platformLabel } from '../lib/utils'
+
+function SleepTimerPopover({ onClose }: { onClose: () => void }): React.JSX.Element {
+  const sleepEndsAt = usePlayer((s) => s.sleepEndsAt)
+  const sleepAtTrackEnd = usePlayer((s) => s.sleepAtTrackEnd)
+  const setSleepTimer = usePlayer((s) => s.setSleepTimer)
+  const setSleepAtTrackEnd = usePlayer((s) => s.setSleepAtTrackEnd)
+  const cancelSleepTimer = usePlayer((s) => s.cancelSleepTimer)
+  const [, force] = useState(0)
+  useEffect(() => {
+    const t = setInterval(() => force((n) => n + 1), 1000)
+    return () => clearInterval(t)
+  }, [])
+  const remaining = sleepEndsAt ? Math.max(0, sleepEndsAt - Date.now()) : 0
+  const mins = Math.floor(remaining / 60000)
+  const secs = Math.floor((remaining % 60000) / 1000)
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 10, scale: 0.96 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, y: 8, scale: 0.97 }}
+      transition={{ duration: 0.16 }}
+      className="absolute bottom-[calc(100%+14px)] right-0 z-50 w-64 rounded-2xl border border-white/10 bg-[#130e2b]/95 p-3 shadow-panel backdrop-blur-2xl"
+    >
+      <div className="mb-2 flex items-center justify-between px-1">
+        <p className="text-xs font-semibold uppercase tracking-wider text-white/50">Sleep timer</p>
+        <button className="text-white/40 hover:text-white" onClick={onClose} aria-label="Close sleep timer">
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
+      {(sleepEndsAt || sleepAtTrackEnd) && (
+        <div className="mb-2 rounded-xl border border-[color:var(--accent)]/30 bg-[color:var(--accent-soft)] px-3 py-2 text-xs text-white/85">
+          {sleepAtTrackEnd ? (
+            <span>Stops at the end of this track</span>
+          ) : (
+            <span>
+              Stops in <span className="font-semibold tabular-nums">{mins}:{String(secs).padStart(2, '0')}</span>
+            </span>
+          )}
+        </div>
+      )}
+      <div className="grid grid-cols-3 gap-1.5">
+        {[15, 30, 45, 60, 90, 120].map((m) => (
+          <button
+            key={m}
+            onClick={() => {
+              setSleepTimer(m)
+              onClose()
+            }}
+            className={cn(
+              'rounded-lg border border-white/[0.07] py-1.5 text-xs font-medium transition-all duration-150 hover:border-[color:var(--accent)]/50 hover:bg-[color:var(--accent-soft)]',
+              sleepEndsAt ? 'text-white/75' : 'text-white/60'
+            )}
+          >
+            {m} min
+          </button>
+        ))}
+      </div>
+      <div className="mt-2 space-y-1.5">
+        <button
+          className="w-full rounded-lg border border-white/[0.07] py-1.5 text-xs font-medium text-white/70 transition hover:border-white/20 hover:bg-white/[0.05]"
+          onClick={() => {
+            setSleepAtTrackEnd()
+            onClose()
+          }}
+        >
+          End of current track
+        </button>
+        {(sleepEndsAt || sleepAtTrackEnd) && (
+          <button
+            className="w-full rounded-lg py-1.5 text-xs font-medium text-rose-300 transition hover:bg-rose-500/10"
+            onClick={() => {
+              cancelSleepTimer()
+              onClose()
+            }}
+          >
+            Cancel timer
+          </button>
+        )}
+      </div>
+    </motion.div>
+  )
+}
+
+export function PlayerBar(): React.JSX.Element {
+  const current = usePlayer((s) => s.current)
+  const isPlaying = usePlayer((s) => s.isPlaying)
+  const loading = usePlayer((s) => s.loading)
+  const currentTime = usePlayer((s) => s.currentTime)
+  const duration = usePlayer((s) => s.duration)
+  const volume = usePlayer((s) => s.volume)
+  const muted = usePlayer((s) => s.muted)
+  const shuffle = usePlayer((s) => s.shuffle)
+  const repeat = usePlayer((s) => s.repeat)
+  const error = usePlayer((s) => s.error)
+  const sleepEndsAt = usePlayer((s) => s.sleepEndsAt)
+  const sleepAtTrackEnd = usePlayer((s) => s.sleepAtTrackEnd)
+  const toggle = usePlayer((s) => s.toggle)
+  const next = usePlayer((s) => s.next)
+  const prev = usePlayer((s) => s.prev)
+  const seek = usePlayer((s) => s.seek)
+  const setVolume = usePlayer((s) => s.setVolume)
+  const toggleMute = usePlayer((s) => s.toggleMute)
+  const toggleShuffle = usePlayer((s) => s.toggleShuffle)
+  const cycleRepeat = usePlayer((s) => s.cycleRepeat)
+  const showVisualizer = useUI((s) => s.setPanel)
+  const openQueue = (): void => useUI.setState({ queueOpen: !useUI.getState().queueOpen })
+  const openNowPlaying = (): void => useUI.setState({ nowPlayingOpen: true })
+  const queueOpen = useUI((s) => s.queueOpen)
+
+  const [scrub, setScrub] = useState<number | null>(null)
+  const [sleepOpen, setSleepOpen] = useState(false)
+  const sleepRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (!sleepOpen) return
+    const onDown = (e: MouseEvent): void => {
+      if (sleepRef.current && !sleepRef.current.contains(e.target as Node)) setSleepOpen(false)
+    }
+    window.addEventListener('mousedown', onDown)
+    return () => window.removeEventListener('mousedown', onDown)
+  }, [sleepOpen])
+
+  const song = current
+  const cover = coverSrc(song)
+  const dur = duration || song?.duration || 0
+  const shownTime = scrub ?? currentTime
+  const pct = dur > 0 ? Math.min(100, (shownTime / dur) * 100) : 0
+  const volPct = Math.round((muted ? 0 : volume) * 100)
+
+  const toggleFavorite = (): void => {
+    if (!song) return
+    void window.auralis.library.setFavorite(song.id, !song.favorite)
+  }
+
+  const sleepActive = !!sleepEndsAt || sleepAtTrackEnd
+  const sleepTitle = useMemo(() => {
+    if (sleepAtTrackEnd) return 'Sleep timer: end of track'
+    if (sleepEndsAt) {
+      const mins = Math.max(0, Math.ceil((sleepEndsAt - Date.now()) / 60000))
+      return `Sleep timer: ${mins} min left`
+    }
+    return 'Sleep timer'
+  }, [sleepEndsAt, sleepAtTrackEnd])
+
+  return (
+    <div className="relative z-40 shrink-0 px-4 pb-4">
+      <AnimatePresence>
+        {error && (
+          <motion.div
+            initial={{ opacity: 0, y: 8, height: 0 }}
+            animate={{ opacity: 1, y: 0, height: 'auto' }}
+            exit={{ opacity: 0, y: 8, height: 0 }}
+            className="mb-2 overflow-hidden"
+          >
+            <div className="flex items-center gap-2 rounded-xl border border-rose-500/25 bg-rose-950/60 px-4 py-2 text-xs text-rose-200 backdrop-blur-xl">
+              <span className="flex-1">{error}</span>
+              <button className="text-rose-300/70 hover:text-white" onClick={() => usePlayer.setState({ error: null })}>
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <div className="glass-strong relative flex h-[92px] items-center gap-4 overflow-visible rounded-3xl px-5 shadow-panel">
+        <div className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
+
+        {/* Track info */}
+        <div className="flex min-w-0 flex-1 items-center gap-3.5">
+          <button onClick={openNowPlaying} disabled={!song} className="group relative shrink-0 disabled:cursor-default" title="Open now playing">
+            <Artwork src={cover} seed={song?.album || song?.title || 'auralis'} className="h-[58px] w-[58px] rounded-2xl shadow-lg transition-transform duration-300 group-hover:scale-[1.04]" />
+            <span className="absolute inset-0 flex items-center justify-center rounded-2xl bg-black/40 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+              <Maximize2 className="h-4 w-4 text-white" />
+            </span>
+          </button>
+          <div className="min-w-0 flex-1">
+            {song ? (
+              <>
+                <div className="flex items-center gap-2">
+                  <p className="truncate text-[14px] font-semibold text-white" title={song.title}>
+                    {song.title}
+                  </p>
+                  {song.source === 'platform' && <span className="chip shrink-0 !py-0.5 !text-[10px]">{platformLabel(song.platform)}</span>}
+                </div>
+                <p className="mt-0.5 truncate text-xs text-white/50" title={`${song.artist}${song.album ? ` · ${song.album}` : ''}`}>
+                  {song.artist}
+                  {song.album ? ` · ${song.album}` : ''}
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-sm font-semibold text-white/70">Nothing playing</p>
+                <p className="mt-0.5 text-xs text-white/35">Pick a song from your library to start listening.</p>
+              </>
+            )}
+          </div>
+          {song && (
+            <motion.button whileTap={{ scale: 0.8 }} onClick={toggleFavorite} className={cn('icon-btn h-8 w-8 shrink-0', song.favorite && 'text-rose-400 hover:text-rose-300')} title="Favourite">
+              <Heart className={cn('h-[18px] w-[18px]', song.favorite && 'fill-current')} />
+            </motion.button>
+          )}
+        </div>
+
+        {/* Controls */}
+        <div className="flex flex-[1.4] flex-col items-center gap-1.5">
+          <div className="flex items-center gap-2">
+            <button
+              onClick={toggleShuffle}
+              className={cn('icon-btn h-9 w-9', shuffle && 'text-[color:var(--accent)] hover:text-[color:var(--accent)]')}
+              title={shuffle ? 'Shuffle on' : 'Shuffle off'}
+              aria-pressed={shuffle}
+            >
+              <Shuffle className="h-[17px] w-[17px]" />
+            </button>
+            <button onClick={() => prev()} disabled={!song} className="icon-btn h-10 w-10" title="Previous (Ctrl + Left)">
+              <SkipBack className="h-5 w-5 fill-current" />
+            </button>
+            <motion.button
+              whileHover={{ scale: 1.06 }}
+              whileTap={{ scale: 0.9 }}
+              onClick={toggle}
+              disabled={!song}
+              className="relative flex h-12 w-12 items-center justify-center rounded-full text-white shadow-glow accent-gradient disabled:opacity-40 disabled:shadow-none"
+              title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
+            >
+              {loading ? (
+                <Loader2 className="h-5 w-5 animate-spin" />
+              ) : (
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.span
+                    key={isPlaying ? 'pause' : 'play'}
+                    initial={{ scale: 0.5, opacity: 0, rotate: -30 }}
+                    animate={{ scale: 1, opacity: 1, rotate: 0 }}
+                    exit={{ scale: 0.5, opacity: 0, rotate: 30 }}
+                    transition={{ duration: 0.15 }}
+                    className="flex items-center justify-center"
+                  >
+                    {isPlaying ? <Pause className="h-5 w-5 fill-current" /> : <Play className="ml-0.5 h-5 w-5 fill-current" />}
+                  </motion.span>
+                </AnimatePresence>
+              )}
+            </motion.button>
+            <button onClick={() => next()} disabled={!song} className="icon-btn h-10 w-10" title="Next (Ctrl + Right)">
+              <SkipForward className="h-5 w-5 fill-current" />
+            </button>
+            <button
+              onClick={cycleRepeat}
+              className={cn('icon-btn h-9 w-9', repeat !== 'off' && 'text-[color:var(--accent)] hover:text-[color:var(--accent)]')}
+              title={repeat === 'off' ? 'Repeat off' : repeat === 'all' ? 'Repeat all' : 'Repeat one'}
+              aria-pressed={repeat !== 'off'}
+            >
+              {repeat === 'one' ? <Repeat1 className="h-[17px] w-[17px]" /> : <Repeat className="h-[17px] w-[17px]" />}
+            </button>
+          </div>
+
+          <div className="flex w-full items-center gap-2.5">
+            <span className="w-9 text-right text-[11px] tabular-nums text-white/45">{formatTime(shownTime)}</span>
+            <div className="relative flex-1">
+              <input
+                type="range"
+                className="range"
+                min={0}
+                max={Math.max(1, dur)}
+                step={0.05}
+                value={Math.min(shownTime, Math.max(1, dur))}
+                disabled={!song || song.streamOnly || dur <= 0}
+                style={{ ['--fill' as string]: `${pct}%` }}
+                onChange={(e) => setScrub(Number(e.target.value))}
+                onPointerUp={() => {
+                  if (scrub !== null) {
+                    seek(scrub)
+                    setScrub(null)
+                  }
+                }}
+                onKeyUp={() => {
+                  if (scrub !== null) {
+                    seek(scrub)
+                    setScrub(null)
+                  }
+                }}
+                aria-label="Playback position"
+              />
+            </div>
+            <span className="w-9 text-[11px] tabular-nums text-white/45">{formatTime(dur)}</span>
+          </div>
+        </div>
+
+        {/* Right controls */}
+        <div className="flex flex-1 items-center justify-end gap-0.5">
+          <button
+            className={cn('icon-btn', useUI.getState().eqOpen && 'text-[color:var(--accent)]')}
+            onClick={() => useUI.setState({ nowPlayingOpen: true })}
+            title="Now playing, lyrics & visualiser"
+          >
+            <Mic2 className="h-[18px] w-[18px]" />
+          </button>
+          <button className="icon-btn" onClick={() => showVisualizer('nowPlayingOpen', true)} title="Visualiser">
+            <Activity className="h-[18px] w-[18px]" />
+          </button>
+          <button className={cn('icon-btn', queueOpen && 'bg-white/[0.08] text-[color:var(--accent)]')} onClick={openQueue} title="Queue (Q)">
+            <ListMusic className="h-[18px] w-[18px]" />
+          </button>
+          <button className="icon-btn" onClick={() => window.auralis.mini.open()} title="Mini player">
+            <PictureInPicture2 className="h-[18px] w-[18px]" />
+          </button>
+          <div className="relative" ref={sleepRef}>
+            <button
+              className={cn('icon-btn', sleepActive && 'text-[color:var(--accent)]')}
+              onClick={() => setSleepOpen((v) => !v)}
+              title={sleepTitle}
+            >
+              <Timer className="h-[18px] w-[18px]" />
+            </button>
+            <AnimatePresence>{sleepOpen && <SleepTimerPopover onClose={() => setSleepOpen(false)} />}</AnimatePresence>
+          </div>
+
+          <div className="ml-2 flex items-center gap-2">
+            <button className="icon-btn h-8 w-8" onClick={toggleMute} title={muted ? 'Unmute (M)' : 'Mute (M)'}>
+              {muted || volume === 0 ? <VolumeX className="h-[18px] w-[18px]" /> : volume < 0.5 ? <Volume1 className="h-[18px] w-[18px]" /> : <Volume2 className="h-[18px] w-[18px]" />}
+            </button>
+            <div className="w-24">
+              <input
+                type="range"
+                className="range"
+                min={0}
+                max={1}
+                step={0.01}
+                value={muted ? 0 : volume}
+                style={{ ['--fill' as string]: `${volPct}%` }}
+                onChange={(e) => setVolume(Number(e.target.value))}
+                aria-label="Volume"
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
