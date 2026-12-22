@@ -1,0 +1,151 @@
+# Auralis
+
+**Auralis** is a premium, local-first desktop music player for Windows. It plays your own library (MP3, WAV, FLAC, AAC, M4A, OGG, OPUS), reads tags and cover art, and wraps it in a polished dark glass interface with a live visualiser, 10-band equaliser, synced lyrics, playlists, a mini player, sleep timer, listening statistics, an app account system and optional cloud sync.
+
+![Auralis home](docs/screenshots/02-home.png)
+
+[![CI](https://github.com/ecn2012/auralis/actions/workflows/ci.yml/badge.svg)](https://github.com/ecn2012/auralis/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/ecn2012/auralis)](https://github.com/ecn2012/auralis/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+## Download
+
+Windows 10/11 (x64) builds are attached to the [latest release](https://github.com/ecn2012/auralis/releases/latest):
+
+| File | What it is |
+| --- | --- |
+| `Auralis-1.0.0-setup.exe` | Installer (choose the folder, creates Desktop and Start Menu shortcuts, adds an uninstaller) |
+| `Auralis-1.0.0-portable.exe` | Portable single-file build — no installation, keeps its data in `%APPDATA%\Auralis` |
+
+The builds are not code-signed, so Windows SmartScreen can show a warning for a new publisher. Choose **More info → Run anyway** if you trust the source.
+
+Full instructions: [docs/INSTALLATION.md](docs/INSTALLATION.md)
+
+## What it does
+
+- **Local library** — import files or whole folders (also drag and drop), tags and embedded cover art are read with `music-metadata`, library changes are watched, and duplicate files are skipped. Albums, artists, genres, recently played and recently added views are built from your library.
+- **Playback** — one HTML audio engine with queue, shuffle, repeat off/all/one, seek, volume, mute, gapless preloading, resume-where-you-left-off and a sleep timer (timer or end of track).
+- **Equaliser & visualiser** — a real 10-band Web Audio equaliser with presets and a live bar / wave / circle / spectrum visualiser fed by an `AnalyserNode`.
+- **Lyrics** — synced `.lrc` (timestamps) or plain lyrics, loaded from the file, saved per song, or converted from plain text to timed lines.
+- **Playlists, favourites & history** — create, rename, describe, duplicate, reorder (drag), delete and play playlists; favourite songs; listening history and listening statistics (plays, minutes, top artists/albums).
+- **Discovery & search** — instant global search (Ctrl+K), filtered/sorted library, and a Discover page built from your own listening data.
+- **Mini player** — a compact always-on-top window that mirrors the main player over IPC; media keys (play/pause, next, previous, stop) work system-wide.
+- **App accounts** — local accounts with scrypt password hashing, recovery codes, multiple sessions, profile editing and password change. Nothing leaves your machine unless you turn on cloud sync.
+- **Cloud sync (optional)** — syncs playlists, favourites, history, settings and metadata edits to the bundled sync server (`server/sync-server.mjs`) or your own deployment, with last-write-wins merging and delete tombstones.
+- **Downloads** — download direct audio links (`.mp3`, `.wav`, `.flac`, `.m4a`, `.aac`, `.ogg`, `.opus`) with progress, pause/resume, cancel and auto-import into the library.
+- **Platforms** — connect Spotify, YouTube Music, SoundCloud, Apple Music and Audiomack links. See [Platforms & honest limits](#platforms--honest-limits).
+- **Themes** — four themes (Midnight, Violet Dusk, Deep Ocean, Ember), custom accent colour, reduced-motion support, keyboard shortcuts.
+
+More detail: [docs/FEATURES.md](docs/FEATURES.md)
+
+### Screenshots
+
+| Library | Now Playing | Settings |
+| --- | --- | --- |
+| ![Library](docs/screenshots/03-library.png) | ![Now playing](docs/screenshots/15-now-playing.png) | ![Settings](docs/screenshots/14-settings.png) |
+
+All 16 screenshots in [`docs/screenshots`](docs/screenshots) are captured by the app itself through the built-in capture harness (`AURALIS_CAPTURE`), not mocked.
+
+## Platforms & honest limits
+
+Auralis **plays your own audio files**. Streaming services protect their audio, and Auralis does not download, decrypt or extract protected streams.
+
+| Service | Without credentials | With your own API credentials (`.env`) |
+| --- | --- | --- |
+| **Spotify** | Track link: title via Spotify's public oEmbed; importable as a stream-only link | OAuth 2.0 PKCE + Web API: resolve tracks, albums, playlists (metadata), search. Playback and downloads: **not supported** — links open in Spotify. |
+| **YouTube Music** | Video link: title via YouTube oEmbed; importable as a stream-only link | Google OAuth 2.0 (PKCE) + YouTube Data API v3: playlists, channels, search. No separate YouTube Music API exists. Playback/downloads: **not supported** — links open in YouTube Music. |
+| **SoundCloud** | Track link: metadata via SoundCloud oEmbed | OAuth 2.1: track/playlist metadata, search. Playback/downloads: **not supported**. |
+| **Apple Music** | Album/song/playlist links are parsed; title from the URL slug | Apple Music API developer token: catalog lookup for songs, albums, playlists and search (read-only). Playback/downloads: **not supported**. |
+| **Audiomack** | Link detection only; stored as a link that opens in Audiomack | Not supported. |
+| **Direct audio links** | Verified with a range request and downloaded to your Downloads folder | — |
+
+Spotify, YouTube, SoundCloud, Apple Music and Audiomack tracks imported into Auralis are marked **stream-only**: the player shows the metadata and lyrics, and opens the original link in the official app or browser for authorised playback.
+
+Details and setup: [docs/PLATFORMS.md](docs/PLATFORMS.md)
+
+## Accounts & cloud sync
+
+Auralis works fully offline. Accounts are stored locally (SQLite, scrypt-hashed passwords, one-time recovery code, hashed session tokens). Cloud sync is opt-in and talks only to the sync server URL you set (default `http://127.0.0.1:8787`).
+
+Run the bundled sync server:
+
+```bash
+npm run sync-server
+```
+
+Then in Auralis open **Settings → Cloud Sync**, set the server URL, and enable sync. The server is a single dependency-free Node.js file that stores accounts and sync snapshots in a JSON file. Snapshots contain text metadata only — never audio.
+
+Details: [docs/ACCOUNTS_AND_SYNC.md](docs/ACCOUNTS_AND_SYNC.md)
+
+## Keyboard shortcuts
+
+`Space` play/pause · `Ctrl+→/←` next/previous · `Ctrl+↑/↓` volume · `M` mute · `S` shuffle · `R` repeat · `Q` queue · `L` Now Playing & lyrics · `E` equaliser · `F` favourite · `Ctrl+K` search · `Ctrl+O` import files · `Ctrl+Shift+O` import folder · `Ctrl+,` settings · `Esc` close overlays · media keys system-wide.
+
+Full list: [docs/SHORTCUTS.md](docs/SHORTCUTS.md)
+
+## Build from source
+
+Requirements: Windows 10/11 x64, Node.js 22+, npm.
+
+```bash
+npm install
+node node_modules/electron/install.js   # only if npm blocked Electron's postinstall download
+npm run build          # build main, preload and renderer into out/
+npm run smoke          # optional: automated end-to-end check of the real app
+npm run build:win      # installer + portable into release/
+npm run dev            # development with hot reload
+```
+
+`npm run build:win` writes `release/Auralis-1.0.0-setup.exe`, `release/Auralis-1.0.0-portable.exe` and the unpacked app under `release/win-unpacked/`.
+
+More: [docs/BUILD.md](docs/BUILD.md) · [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
+
+## Testing
+
+- `npm test` — 35 Vitest unit tests covering URL detection, LRC parsing, equaliser helpers, validation, sync merging and the sync server API.
+- `npm run smoke` — drives the built Electron app with real WAV files and a private sync server: import, tags, playlists, playback (play, seek, pause, volume, next), history, lyrics, settings, account lifecycle (register, login, logout, password change, sessions, recovery reset), Spotify public resolve, a real HTTP download, protected-link rejection and cloud sync. Result on this release: **38 passed, 0 failed**.
+- `npm run typecheck`, `npm run lint`.
+
+Details: [docs/TESTING.md](docs/TESTING.md)
+
+## Project structure
+
+```
+auralis/
+├─ src/
+│  ├─ main/          Electron main process: windows, tray, IPC, SQLite (sql.js), library,
+│  │                 downloads, accounts, sync, media protocol, platform adapters, test harness
+│  ├─ preload/       Typed contextBridge API (window.auralis)
+│  ├─ shared/        Types and pure helpers shared by main and renderer (url-detect, lrc, eq, sync, validation)
+│  └─ renderer/      React 19 + TypeScript + Tailwind UI (pages, components, zustand stores, audio engine)
+├─ server/           Bundled dependency-free sync server (sync-server.mjs)
+├─ tests/            Vitest unit tests
+├─ scripts/          Icon generator, smoke-test runner
+├─ docs/             Documentation and app-captured screenshots
+├─ build/            App icons used by electron-builder (generated)
+└─ .github/          CI and release workflows
+```
+
+## Documentation
+
+- [Installation](docs/INSTALLATION.md)
+- [Features](docs/FEATURES.md)
+- [Shortcuts](docs/SHORTCUTS.md)
+- [Platform integrations & limits](docs/PLATFORMS.md)
+- [Accounts & cloud sync](docs/ACCOUNTS_AND_SYNC.md)
+- [Development](docs/DEVELOPMENT.md)
+- [Building & releasing](docs/BUILD.md)
+- [Testing](docs/TESTING.md)
+- [Troubleshooting](docs/TROUBLESHOOTING.md)
+
+## Privacy
+
+Auralis stores your library, playlists, history, settings and local account in `%APPDATA%\Auralis` (SQLite database, covers, lyrics). It makes network requests only when you use features that need them: resolving a pasted link, connecting a platform, downloading a direct audio link, checking for or using cloud sync, and looking up links through public oEmbed endpoints. There is no telemetry and no analytics.
+
+## Disclaimer
+
+Auralis is an independent project. It is not affiliated with, endorsed by or sponsored by Spotify, Google/YouTube, SoundCloud, Apple or Audiomack. Use it only with music you own or are allowed to access. Respect the terms of service of any service you connect.
+
+## License
+
+[MIT](LICENSE) © Auralis Contributors

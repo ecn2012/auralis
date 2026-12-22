@@ -1,0 +1,76 @@
+# Testing
+
+Auralis is tested at three levels: static checks, unit tests, and a real-app smoke test that drives the built Electron application.
+
+## Static checks
+
+```bash
+npm run typecheck   # main/preload and renderer TypeScript projects
+npm run lint        # ESLint flat config
+```
+
+## Unit tests (Vitest)
+
+```bash
+npm test
+```
+
+`tests/` contains 35 tests in 5 files:
+
+| File | Covers |
+| --- | --- |
+| `tests/url-detect.test.ts` | Platform detection and URL normalisation for Spotify, YouTube/YouTube Music, SoundCloud, Apple Music (including `?i=` track ids), Audiomack and direct audio links; audio extension helpers |
+| `tests/lrc.test.ts` | Synced and plain LRC parsing, multi-timestamp lines, metadata tags, sorting, current-line lookup, plain-to-LRC conversion |
+| `tests/eq-validation.test.ts` | Equaliser presets and clamping, username/email/password validation, http(s) URL check |
+| `tests/sync.test.ts` | Song sync keys and snapshot merging: playlists LWW, tombstones, favourites, history union, settings, metadata overrides |
+| `tests/sync-server.test.ts` | The bundled sync server on an ephemeral port: health, register (weak password, duplicate), login (bad password), authenticated snapshot GET/PUT, 401 without token |
+
+Run a single file with `npx vitest run tests/sync.test.ts`.
+
+## Smoke test (real app)
+
+```bash
+npm run build
+npm run smoke
+```
+
+`scripts/smoke.mjs`:
+
+1. Starts the bundled sync server on a random local port with a temporary data file.
+2. Launches the **built** Electron app (`out/`) with a temporary `userData` directory, `AURALIS_SMOKE=<report.json>` and `AURALIS_SMOKE_SYNC_URL`.
+3. The harness in `src/main/harness.ts` runs through the app's real UI and IPC APIs.
+4. The script prints failures and exits non-zero if any check fails or the report is missing.
+
+### What the smoke test checks (38 checks)
+
+- **Library**: import two generated WAV files, list songs, edit metadata, set a favourite.
+- **Playlists**: create, reorder, duplicate, rename, remove.
+- **Playback through the real player hook** (`window.__auralis`): play an 8 s WAV and confirm audio time advances (`playing: true`, `t > 0.6`, `duration: 8`), seek, pause, set volume, play a two-song queue and skip to the next track (confirming it plays).
+- **History**: stats show at least one play with seconds; history list has entries.
+- **Lyrics**: save synced lyrics.
+- **Settings**: update accent and equaliser bands, read them back.
+- **Accounts**: register (recovery code issued), current account, duplicate rejection, wrong-password rejection, logout, login, update profile, wrong current password rejection, change password, list sessions, reset password with recovery code, login with the new password.
+- **Platforms**: resolve a public Spotify track URL without credentials (oEmbed), confirm it is importable and that notes state the limits.
+- **Downloads**: reject a protected Spotify link with a clear message; download a real WAV from a local HTTP server with range support until completion; confirm auto-import adds it to the library.
+- **Cloud sync** (with the local sync server): enable sync, first sync succeeds, playlists are preserved after a sync run, a second run reports synced.
+- **Database**: the database file exists on disk.
+
+A typical run takes about 15 seconds. Set `AURALIS_KEEP_SMOKE=1` to keep the temporary folder for inspection.
+
+The packaged build was checked the same way before release: `release/win-unpacked/Auralis.exe` was launched with `AURALIS_SMOKE`, a fresh `AURALIS_USER_DATA` folder and the bundled sync server, and reported **38 passed, 0 failed**.
+
+### Screenshot capture
+
+```bash
+npm run build
+AURALIS_CAPTURE=docs/screenshots AURALIS_USER_DATA=/tmp/auralis-capture npx electron .
+```
+
+(On Windows use a Windows path for `AURALIS_USER_DATA`.) The capture harness imports six generated demo WAVs, labels them, seeds favourites/history/playlists, then captures every page of the real UI into PNG files and quits. The images in `docs/screenshots/` were produced this way.
+
+## What is not covered by automated tests
+
+- The UI is verified visually through the captured screenshots, not by UI automation frameworks.
+- Real third-party OAuth flows (Spotify, Google, SoundCloud, Apple Music) need your developer credentials and a browser login, so they are not part of the automated smoke test. The public Spotify oEmbed fallback is tested.
+- Audio output through a physical sound device is not asserted; the playback checks verify that the audio element loads the file through the custom protocol and that playback time advances.
+- The installer and portable exe were produced by electron-builder and the unpacked packaged app (`win-unpacked/Auralis.exe`) passed the full smoke test. The NSIS install/uninstall wizard itself was not clicked through automatically.
