@@ -17,7 +17,8 @@ import type {
   SessionInfo,
   Song,
   SongPatch,
-  SyncStatus
+  SyncStatus,
+  UpdateStatus
 } from './types'
 
 export interface AuralisApi {
@@ -72,6 +73,12 @@ export interface AuralisApi {
   lyrics: {
     importLrc(songId: number): Promise<Song | null>
     save(songId: number, text: string, synced: boolean): Promise<Song | null>
+    fetch(songId: number, force?: boolean): Promise<Song | null>
+  }
+  updates: {
+    check(): Promise<UpdateStatus>
+    status(): Promise<UpdateStatus | null>
+    onStatus(cb: (status: UpdateStatus) => void): () => void
   }
   auth: {
     register(input: { username: string; email: string; password: string; confirmPassword: string; remember: boolean }): Promise<AuthResult>

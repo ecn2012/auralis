@@ -34,6 +34,8 @@ Everything listed here is implemented in the app. Where a feature depends on an 
 
 ## Lyrics
 
+- Automatic online lookup: when a local song has no embedded lyrics, Auralis asks LRCLIB (free, no account) for synced lyrics and saves them with the song. Turn it off in Settings → Playback.
+- Use “Find lyrics online” in Now Playing to search again at any time.
 - Synced lyrics with timestamps (`[mm:ss.xx]`) and plain lyrics.
 - Loaded from embedded tags or from a `.lrc` file next to the audio file, or saved per song in the database (with "Synced" flag).
 - Plain lyrics can be converted automatically to timed lines (LRC) when the duration is known.

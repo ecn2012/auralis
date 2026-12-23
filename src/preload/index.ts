@@ -66,7 +66,13 @@ const api: AuralisApi = {
   },
   lyrics: {
     importLrc: (songId) => invoke('lyrics:import-lrc', songId),
-    save: (songId, text, synced) => invoke('lyrics:save', songId, text, synced)
+    save: (songId, text, synced) => invoke('lyrics:save', songId, text, synced),
+    fetch: (songId, force) => invoke('lyrics:fetch', songId, force)
+  },
+  updates: {
+    check: () => invoke('updates:check'),
+    status: () => invoke('updates:status'),
+    onStatus: (cb) => on<[Parameters<typeof cb>[0]]>('updates:status', cb)
   },
   auth: {
     register: (input) => invoke('auth:register', input),

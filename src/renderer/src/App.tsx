@@ -10,6 +10,7 @@ import {
   initDownloadSubscriptions,
   initPlatformSubscriptions,
   initSyncSubscriptions,
+  initUpdateSubscriptions,
   useAppInfo,
   useAuth,
   useDownloads,
@@ -107,6 +108,10 @@ function BootSkeleton(): React.JSX.Element {
   )
 }
 
+// Songs already looked up online in this session (avoids repeated requests on replay).
+const attemptedLyricFetches = new Set<number>()
+let updateToastShownFor: string | null = null
+
 export default function App(): React.JSX.Element {
   const isMini = useMemo(() => (window.location.hash || '').replace(/^#\/?/, '').trim() === 'mini', [])
   const [showSplash, setShowSplash] = useState(true)
@@ -115,6 +120,7 @@ export default function App(): React.JSX.Element {
   const route = useUI((s) => s.route)
   const current = usePlayer((s) => s.current)
   const isPlaying = usePlayer((s) => s.isPlaying)
+  const lyricLookupId = usePlayer((s) => (s.current && s.current.source === 'local' && !s.current.lyrics ? s.current.id : null))
 
   // ---------- Initialisation (main window only) ----------
   useEffect(() => {
@@ -135,6 +141,17 @@ export default function App(): React.JSX.Element {
         void useLibrary.getState().refresh()
         useUI.getState().toast('Synced changes from your other devices.', 'info')
       })
+      initUpdateSubscriptions((status) => {
+        if (updateToastShownFor === status.latestVersion) return
+        updateToastShownFor = status.latestVersion
+        useUI.getState().toast(`Auralis ${status.latestVersion} is available. Open Settings → About to get it.`, 'info')
+      })
+      void window.auralis.updates.status().then((status) => {
+        if (status?.available && updateToastShownFor !== status.latestVersion) {
+          updateToastShownFor = status.latestVersion
+          useUI.getState().toast(`Auralis ${status.latestVersion} is available. Open Settings → About to get it.`, 'info')
+        }
+      }).catch(() => {})
       void useAppInfo.getState().load()
       await useLibrary.getState().refresh()
       if (cancelled) return
@@ -204,11 +221,37 @@ export default function App(): React.JSX.Element {
     return off
   }, [isMini])
 
+  // ---------- Auto-fetch lyrics when a local song without lyrics starts ----------
+  useEffect(() => {
+    if (isMini || !lyricLookupId) return
+    if (attemptedLyricFetches.has(lyricLookupId)) return
+    if (!useSettings.getState().settings?.autoFetchLyrics) return
+    attemptedLyricFetches.add(lyricLookupId)
+    let cancelled = false
+    void window.auralis.lyrics
+      .fetch(lyricLookupId)
+      .then((updated) => {
+        if (!cancelled && updated?.lyrics) usePlayer.getState().syncSong(updated)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [lyricLookupId, isMini])
+
   // ---------- Report player state to the mini player window ----------
+  // Throttled: only meaningful changes are sent at once, progress at most once per second.
   useEffect(() => {
     if (isMini) return
-    const report = (): void => {
+    let lastKey = ''
+    let lastSentAt = 0
+    const send = (force: boolean): void => {
       const st = usePlayer.getState()
+      const key = JSON.stringify([st.current?.id ?? null, st.isPlaying, st.shuffle, st.repeat, st.volume, st.muted, !!st.current?.favorite])
+      const now = Date.now()
+      if (!force && key === lastKey && now - lastSentAt < 950) return
+      lastKey = key
+      lastSentAt = now
       window.auralis.mini.reportState({
         song: st.current,
         isPlaying: st.isPlaying,
@@ -221,8 +264,15 @@ export default function App(): React.JSX.Element {
         favorite: !!st.current?.favorite
       })
     }
-    report()
-    return usePlayer.subscribe(() => report())
+    send(true)
+    const unsubscribe = usePlayer.subscribe(() => send(false))
+    const timer = setInterval(() => {
+      if (usePlayer.getState().isPlaying) send(false)
+    }, 1000)
+    return () => {
+      unsubscribe()
+      clearInterval(timer)
+    }
   }, [isMini])
 
   // ---------- Sleep timer tick ----------

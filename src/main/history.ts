@@ -7,8 +7,12 @@ export class HistoryManager {
   constructor(private db: Db) {}
 
   record(songId: number, durationPlayed: number): void {
+    const song = this.db.get<{ id: number }>('SELECT id FROM songs WHERE id = ?', [songId])
+    if (!song) return
     const now = Date.now()
-    this.db.run('INSERT INTO history (song_id, played_at, duration_played, sync_id) VALUES (?,?,?,?)', [songId, now, Math.max(0, durationPlayed), randomUUID()])
+    const seconds = Math.max(0, Math.round(Number(durationPlayed) || 0))
+    if (seconds <= 0) return
+    this.db.run('INSERT INTO history (song_id, played_at, duration_played, sync_id) VALUES (?,?,?,?)', [songId, now, seconds, randomUUID()])
     this.db.run('UPDATE songs SET play_count = play_count + 1, last_played_at = ? WHERE id = ?', [now, songId])
   }
 

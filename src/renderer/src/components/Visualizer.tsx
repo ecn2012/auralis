@@ -44,7 +44,7 @@ export function Visualizer({ style = 'bars', active = false, className, height =
 
     const resize = (): void => {
       const rect = canvas.getBoundingClientRect()
-      const dpr = Math.min(2, window.devicePixelRatio || 1)
+      const dpr = Math.min(1.5, window.devicePixelRatio || 1)
       width = Math.max(1, Math.floor(rect.width))
       heightPx = Math.max(1, Math.floor(rect.height))
       canvas.width = Math.floor(width * dpr)
@@ -55,18 +55,30 @@ export function Visualizer({ style = 'bars', active = false, className, height =
     ro.observe(canvas)
     resize()
 
+    let barGradient: CanvasGradient | null = null
     const draw = (): void => {
       frame++
-      if (frame % 30 === 0) accent = readAccent()
+      if (frame % 60 === 0) {
+        accent = readAccent()
+        barGradient = null
+      }
       const [r, g, b] = accent
       const t = performance.now() / 1000
       const reduced = motionReduced()
       const hasAudio = activeRef.current && engine.getAnalyser() !== null
       const gotFreq = hasAudio ? engine.getSpectrum(freq) : false
       const gotWave = hasAudio ? engine.getWaveform(wave) : false
+      // Skip work when hidden, and draw idle decoration at ~30fps to save CPU/GPU.
+      if (document.hidden || (!gotFreq && !gotWave && showIdle && frame % 2 === 1)) {
+        raf = requestAnimationFrame(draw)
+        return
+      }
       ctx.clearRect(0, 0, width, heightPx)
 
-      if (!gotFreq && !gotWave && !showIdle) return
+      if (!gotFreq && !gotWave && !showIdle) {
+        raf = requestAnimationFrame(draw)
+        return
+      }
 
       const idle = (i: number, n: number): number => {
         if (reduced) return 0.25
@@ -77,6 +89,14 @@ export function Visualizer({ style = 'bars', active = false, className, height =
         const count = style === 'bars' ? 48 : 80
         const gap = style === 'bars' ? 0.32 : 0.18
         const barW = width / count
+        // One gradient per frame instead of one per bar.
+        if (!barGradient) {
+          const grad = ctx.createLinearGradient(0, heightPx, 0, heightPx - heightPx * 0.95)
+          grad.addColorStop(0, `rgba(${r},${g},${b},0.85)`)
+          grad.addColorStop(0.6, `rgba(${Math.min(255, r + 40)},${Math.min(255, g + 40)},255,0.85)`)
+          grad.addColorStop(1, 'rgba(147,197,253,0.95)')
+          barGradient = grad
+        }
         for (let i = 0; i < count; i++) {
           let v: number
           if (gotFreq) {
@@ -92,11 +112,7 @@ export function Visualizer({ style = 'bars', active = false, className, height =
           const h = Math.max(2, v * (heightPx - 14))
           const x = i * barW
           const w = Math.max(1, barW * (1 - gap))
-          const grad = ctx.createLinearGradient(0, heightPx, 0, heightPx - heightPx * 0.95)
-          grad.addColorStop(0, `rgba(${r},${g},${b},0.85)`)
-          grad.addColorStop(0.6, `rgba(${Math.min(255, r + 40)},${Math.min(255, g + 40)},255,0.85)`)
-          grad.addColorStop(1, 'rgba(147,197,253,0.95)')
-          ctx.fillStyle = grad
+          ctx.fillStyle = barGradient
           ctx.beginPath()
           const radius = Math.min(w / 2, 4)
           const y = heightPx - h - 6

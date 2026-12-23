@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { AppSettings, Song } from '@shared/types'
+import { listenRecordSeconds, listenThreshold } from '@shared/history'
 import { engine } from '../lib/audio'
 import { clamp01, mediaUrl, platformLabel, shuffleArray } from '../lib/utils'
 import { useUI } from './ui'
@@ -57,21 +58,44 @@ preloader.crossOrigin = 'anonymous'
 
 let playStartedAt = 0
 let counted = false
+let listenedInTrack = 0
+let playingSongId: number | null = null
 let resumeTimer: NodeJS.Timeout | null = null
 let volumeTimer: NodeJS.Timeout | null = null
 
+/** Adds the currently playing segment to the played-time counter. */
+function accumulatePlayTime(): void {
+  if (playStartedAt > 0) {
+    listenedInTrack += Math.max(0, (Date.now() - playStartedAt) / 1000)
+    playStartedAt = 0
+  }
+}
+
+/** Resets listen tracking for a newly loaded track. */
+function resetListenState(songId: number | null): void {
+  playStartedAt = 0
+  listenedInTrack = 0
+  counted = false
+  playingSongId = songId
+}
+
+/**
+ * Records a listen once per track. Time is measured by real playback (wall clock while
+ * playing), so seeking, pausing or switching tracks cannot inflate listening history.
+ */
 function recordListen(force = false): void {
   if (counted) return
-  const { current, currentTime, duration } = usePlayer.getState()
+  const { current, duration } = usePlayer.getState()
   if (!current || current.streamOnly || current.source !== 'local') return
-  const wall = Math.max(0, (Date.now() - playStartedAt) / 1000)
-  const played = Math.min(Math.max(currentTime, wall), Math.max(currentTime, 1))
-  // A listen counts after 2 seconds, or a quarter of the track for short tracks, capped at 10 seconds.
-  const threshold = Math.max(2, Math.min(10, (duration || current.duration || 0) * 0.25))
-  if (!force && played < threshold) return
+  if (playingSongId !== null && current.id !== playingSongId) return
+  const live = playStartedAt > 0 ? Math.max(0, (Date.now() - playStartedAt) / 1000) : 0
+  const heard = listenedInTrack + live
+  const trackDuration = duration || current.duration || 0
+  if (!force && heard < listenThreshold(trackDuration)) return
+  const seconds = listenRecordSeconds(heard, trackDuration)
+  if (seconds <= 0) return
   counted = true
-  const seconds = force ? Math.max(played, current.duration ? Math.min(current.duration, Math.max(currentTime, played)) : played) : played
-  void window.auralis.history.record(current.id, Math.round(seconds)).catch(() => {})
+  void window.auralis.history.record(current.id, seconds).catch(() => {})
 }
 
 function persistResume(): void {
@@ -110,11 +134,12 @@ async function startPlayback(): Promise<void> {
 }
 
 function loadTrack(song: Song, autoplay: boolean): void {
+  // Flush the outgoing track's listen before switching state.
+  accumulatePlayTime()
   recordListen()
   preloader.removeAttribute('src')
-  playStartedAt = Date.now()
-  counted = false
-  usePlayer.setState({ current: song, currentTime: 0, duration: song.duration || 0, error: null, loading: true, isPlaying: autoplay ? false : false })
+  resetListenState(song.streamOnly || song.source === 'platform' ? null : song.id)
+  usePlayer.setState({ current: song, currentTime: 0, duration: song.duration || 0, error: null, loading: true, isPlaying: false })
   if (song.streamOnly || song.source === 'platform' || !song.path) {
     usePlayer.setState({ loading: false, error: null, isPlaying: false })
     if (song.externalUrl) {
@@ -190,6 +215,9 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     if (i < index) newIndex = index - 1
     else if (i === index) {
       if (!newQueue.length) {
+        accumulatePlayTime()
+        recordListen()
+        resetListenState(null)
         set({ queue: [], baseQueue: [], index: 0 })
         audio.pause()
         audio.removeAttribute('src')
@@ -240,7 +268,6 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
       return
     }
     if (!audio.src && current.path) audio.src = mediaUrl(current.path) || ''
-    playStartedAt = Date.now()
     void startPlayback()
   },
 
@@ -253,7 +280,7 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     if (!queue.length) return
     if (auto && repeat === 'one') {
       audio.currentTime = 0
-      counted = false
+      resetListenState(current?.id ?? null)
       playStartedAt = Date.now()
       void startPlayback()
       return
@@ -363,6 +390,7 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     const song = songs.find((s) => s.id === settings.lastTrackId)
     if (!song || song.streamOnly || !song.path) return
     const pos = Math.max(0, Math.min(settings.lastPosition || 0, Math.max(0, (song.duration || 0) - 1)))
+    resetListenState(song.id)
     set({ current: song, queue: [song], baseQueue: [song], index: 0, currentTime: pos, duration: song.duration || 0 })
     audio.src = mediaUrl(song.path) || ''
     const onMeta = (): void => {
@@ -387,6 +415,9 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
   removeSong(songId) {
     const { current, queue, baseQueue, index } = get()
     if (current?.id === songId) {
+      accumulatePlayTime()
+      recordListen()
+      resetListenState(null)
       audio.pause()
       audio.removeAttribute('src')
       audio.load()
@@ -409,17 +440,26 @@ const syncDuration = (): void => {
 audio.addEventListener('loadedmetadata', syncDuration)
 audio.addEventListener('durationchange', syncDuration)
 audio.addEventListener('play', () => usePlayer.setState({ isPlaying: true, error: null, loading: false }))
-audio.addEventListener('playing', () => usePlayer.setState({ loading: false, isPlaying: true }))
+audio.addEventListener('playing', () => {
+  // Start counting listened time only when audio is really playing.
+  if (playStartedAt === 0) playStartedAt = Date.now()
+  usePlayer.setState({ loading: false, isPlaying: true })
+})
 audio.addEventListener('waiting', () => usePlayer.setState({ loading: true }))
 audio.addEventListener('canplay', () => usePlayer.setState({ loading: false }))
 audio.addEventListener('pause', () => {
   usePlayer.setState({ isPlaying: false })
-  recordListen()
   const st = usePlayer.getState()
-  if (st.current && audio.currentTime > 0 && audio.currentTime < (st.duration || st.current.duration)) persistResume()
+  // Ignore pause events fired while a different track is being loaded.
+  if (st.current && (playingSongId === null || st.current.id === playingSongId)) {
+    accumulatePlayTime()
+    recordListen()
+    if (audio.currentTime > 0 && audio.currentTime < (st.duration || st.current.duration)) persistResume()
+  }
 })
 audio.addEventListener('ended', () => {
   const st = usePlayer.getState()
+  accumulatePlayTime()
   if (st.sleepAtTrackEnd) {
     recordListen(true)
     usePlayer.setState({ isPlaying: false, sleepAtTrackEnd: false })

@@ -278,6 +278,12 @@ function SignedInView({ account }: { account: Account }): React.JSX.Element {
     setNewEmail(account.email)
   }, [account, load])
 
+  // Keep listening stats live while this page is open.
+  useEffect(() => {
+    const off = window.auralis.library.onChanged(() => void load())
+    return off
+  }, [load])
+
   const avatar = mediaUrl(account.avatarPath)
 
   const run = async (key: string, fn: () => Promise<{ ok: boolean; error?: string; account?: Account } | null>, successMessage: string): Promise<void> => {

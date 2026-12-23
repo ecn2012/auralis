@@ -17,8 +17,10 @@ import type {
   MiniPlayerState,
   PlayerCommand,
   SongPatch,
-  SyncStatus
+  SyncStatus,
+  UpdateStatus
 } from '../shared/types'
+import { lookupLyrics } from './lyrics'
 import { hasTimestamps } from '../shared/lrc'
 import { isAudioFile } from '../shared/url-detect'
 import { isHttpUrl } from '../shared/validation'
@@ -40,6 +42,8 @@ export interface IpcContext {
   closeMini: () => void
   setMiniAlwaysOnTop: (value: boolean) => void
   refreshIntegration: () => void
+  checkUpdates: () => Promise<UpdateStatus>
+  getUpdateStatus: () => UpdateStatus | null
 }
 
 let lastMiniState: MiniPlayerState | null = null
@@ -252,6 +256,22 @@ export function registerIpc(ctx: IpcContext): void {
   ipcMain.handle('lyrics:save', (_event, songId: number, text: string, synced: boolean) =>
     ctx.library.updateSong(songId, { lyrics: text ?? '', lyricsSynced: !!synced })
   )
+  ipcMain.handle('lyrics:fetch', async (_event, songId: number, force?: boolean) => {
+    const song = ctx.library.getSong(songId)
+    if (!song) return null
+    if (song.lyrics && !force) return song
+    if (song.source !== 'local') return null
+    const found = await lookupLyrics(song)
+    if (!found) return null
+    const updated = ctx.library.updateSong(songId, { lyrics: found.lyrics, lyricsSynced: found.synced })
+    if (updated) ctx.sync.scheduleSync()
+    return updated
+  })
+
+  // ---------------- Updates ----------------
+
+  ipcMain.handle('updates:check', () => ctx.checkUpdates())
+  ipcMain.handle('updates:status', () => ctx.getUpdateStatus())
 
   // ---------------- Auth ----------------
 

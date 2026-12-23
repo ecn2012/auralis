@@ -26,14 +26,15 @@ Full instructions: [docs/INSTALLATION.md](docs/INSTALLATION.md)
 - **Local library** — import files or whole folders (also drag and drop), tags and embedded cover art are read with `music-metadata`, library changes are watched, and duplicate files are skipped. Albums, artists, genres, recently played and recently added views are built from your library.
 - **Playback** — one HTML audio engine with queue, shuffle, repeat off/all/one, seek, volume, mute, gapless preloading, resume-where-you-left-off and a sleep timer (timer or end of track).
 - **Equaliser & visualiser** — a real 10-band Web Audio equaliser with presets and a live bar / wave / circle / spectrum visualiser fed by an `AnalyserNode`.
-- **Lyrics** — synced `.lrc` (timestamps) or plain lyrics, loaded from the file, saved per song, or converted from plain text to timed lines.
-- **Playlists, favourites & history** — create, rename, describe, duplicate, reorder (drag), delete and play playlists; favourite songs; listening history and listening statistics (plays, minutes, top artists/albums).
+- **Lyrics** — automatic online lookup when a local song has no lyrics (LRCLIB, free, no account), plus synced `.lrc` (timestamps) or plain lyrics, loaded from the file, saved per song, or converted from plain text to timed lines.
+- **Playlists, favourites & history** — create, rename, describe, duplicate, reorder (drag), delete and play playlists; favourite songs; listening history and listening statistics (plays, minutes, top artists/albums). Listens count real playback time, so skipping or seeking does not inflate history.
 - **Discovery & search** — instant global search (Ctrl+K), filtered/sorted library, and a Discover page built from your own listening data.
 - **Mini player** — a compact always-on-top window that mirrors the main player over IPC; media keys (play/pause, next, previous, stop) work system-wide.
 - **App accounts** — local accounts with scrypt password hashing, recovery codes, multiple sessions, profile editing and password change. Nothing leaves your machine unless you turn on cloud sync.
 - **Cloud sync (optional)** — syncs playlists, favourites, history, settings and metadata edits to the bundled sync server (`server/sync-server.mjs`) or your own deployment, with last-write-wins merging and delete tombstones.
 - **Downloads** — download direct audio links (`.mp3`, `.wav`, `.flac`, `.m4a`, `.aac`, `.ogg`, `.opus`) with progress, pause/resume, cancel and auto-import into the library.
-- **Platforms** — connect Spotify, YouTube Music, SoundCloud, Apple Music and Audiomack links. See [Platforms & honest limits](#platforms--honest-limits).
+- **Platforms** — connect Spotify, YouTube Music, SoundCloud, Apple Music and Audiomack links, with their real brand icons. See [Platforms & honest limits](#platforms--honest-limits).
+- **Automatic update checker** — checks GitHub Releases shortly after startup and every 6 hours, shows a notice when a newer version is ready, and links to its download. Manual check and on/off switch live in Settings → About Auralis.
 - **Themes** — four themes (Midnight, Violet Dusk, Deep Ocean, Ember), custom accent colour, reduced-motion support, keyboard shortcuts.
 
 More detail: [docs/FEATURES.md](docs/FEATURES.md)
@@ -44,7 +45,7 @@ More detail: [docs/FEATURES.md](docs/FEATURES.md)
 | --- | --- | --- |
 | ![Library](docs/screenshots/03-library.png) | ![Now playing](docs/screenshots/15-now-playing.png) | ![Settings](docs/screenshots/14-settings.png) |
 
-All 16 screenshots in [`docs/screenshots`](docs/screenshots) are captured by the app itself through the built-in capture harness (`AURALIS_CAPTURE`), not mocked.
+All 17 screenshots in [`docs/screenshots`](docs/screenshots) are captured by the app itself through the built-in capture harness (`AURALIS_CAPTURE`), not mocked.
 
 ## Platforms & honest limits
 
@@ -140,7 +141,7 @@ auralis/
 
 ## Privacy
 
-Auralis stores your library, playlists, history, settings and local account in `%APPDATA%\Auralis` (SQLite database, covers, lyrics). It makes network requests only when you use features that need them: resolving a pasted link, connecting a platform, downloading a direct audio link, checking for or using cloud sync, and looking up links through public oEmbed endpoints. There is no telemetry and no analytics.
+Auralis stores your library, playlists, history, settings and local account in `%APPDATA%\Auralis` (SQLite database, covers, lyrics). It makes network requests only when you use features that need them: resolving a pasted link, connecting a platform, downloading a direct audio link, checking for or using cloud sync, looking up links through public oEmbed endpoints, looking up lyrics on LRCLIB (when automatic lyrics lookup is on) and checking GitHub Releases for updates (when automatic update checks are on, every 6 hours). There is no telemetry and no analytics. Both automatic checks can be turned off in Settings.
 
 ## Disclaimer
 

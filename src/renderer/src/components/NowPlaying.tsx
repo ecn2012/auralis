@@ -5,12 +5,14 @@ import {
   FileText,
   Heart,
   Import,
+  Loader2,
   Mic2,
   Pause,
   Pencil,
   Play,
   Repeat,
   Repeat1,
+  Search,
   Shuffle,
   SkipBack,
   SkipForward,
@@ -68,26 +70,81 @@ function LyricsPanel({ lines, synced, activeIdx }: { lines: LyricLine[]; synced:
   )
 }
 
+/** Subscribes to currentTime so only the progress bar re-renders on time updates. */
+function NowPlayingProgress({ fallbackDuration, disabled }: { fallbackDuration: number; disabled: boolean }): React.JSX.Element {
+  const currentTime = usePlayer((s) => s.currentTime)
+  const duration = usePlayer((s) => s.duration)
+  const seek = usePlayer((s) => s.seek)
+  const [scrub, setScrub] = useState<number | null>(null)
+  const dur = duration || fallbackDuration || 0
+  const shown = scrub ?? currentTime
+  const commit = (): void => {
+    if (scrub !== null) {
+      seek(scrub)
+      setScrub(null)
+    }
+  }
+  return (
+    <div className="mt-5 flex items-center gap-3">
+      <span className="w-10 text-right text-xs tabular-nums text-white/50">{formatTime(shown)}</span>
+      <input
+        type="range"
+        className="range flex-1"
+        min={0}
+        max={Math.max(1, dur)}
+        step={0.05}
+        value={Math.min(shown, Math.max(1, dur))}
+        disabled={disabled}
+        style={{ ['--fill' as string]: `${dur > 0 ? Math.min(100, (shown / dur) * 100) : 0}%` }}
+        onChange={(e) => setScrub(Number(e.target.value))}
+        onPointerUp={commit}
+        onKeyUp={commit}
+        aria-label="Playback position"
+      />
+      <span className="w-10 text-xs tabular-nums text-white/50">{formatTime(dur)}</span>
+    </div>
+  )
+}
+
+/** Subscribes to currentTime and re-renders only when the active lyric line changes. */
+function LyricsPane({ lines, synced }: { lines: LyricLine[]; synced: boolean }): React.JSX.Element {
+  const activeIdx = usePlayer((s) => (synced ? currentLyricIndex(lines, s.currentTime) : -1))
+  return <LyricsPanel lines={lines} synced={synced} activeIdx={activeIdx} />
+}
+
 export function NowPlaying(): React.JSX.Element {
   const open = useUI((s) => s.nowPlayingOpen)
   const close = (): void => useUI.getState().setPanel('nowPlayingOpen', false)
   const current = usePlayer((s) => s.current)
   const isPlaying = usePlayer((s) => s.isPlaying)
-  const currentTime = usePlayer((s) => s.currentTime)
-  const duration = usePlayer((s) => s.duration)
   const shuffle = usePlayer((s) => s.shuffle)
   const repeat = usePlayer((s) => s.repeat)
   const settings = useSettings((s) => s.settings)
   const update = useSettings((s) => s.update)
-  const [scrub, setScrub] = useState<number | null>(null)
+  const [fetching, setFetching] = useState(false)
 
   const cover = coverSrc(current)
   const lines = useMemo(() => parseLyrics(current?.lyrics || ''), [current?.lyrics])
   const synced = useMemo(() => lines.some((l) => l.time !== null), [lines])
-  const activeIdx = synced ? currentLyricIndex(lines, currentTime) : -1
-  const dur = duration || current?.duration || 0
-  const shown = scrub ?? currentTime
   const style: VisualizerStyle = settings?.visualizerStyle || 'bars'
+
+  const findLyrics = async (): Promise<void> => {
+    if (!current) return
+    setFetching(true)
+    try {
+      const updated = await window.auralis.lyrics.fetch(current.id, true)
+      if (updated?.lyrics) {
+        usePlayer.getState().syncSong(updated)
+        useUI.getState().toast(updated.lyricsSynced ? 'Synced lyrics found online.' : 'Lyrics found online.', 'success')
+      } else {
+        useUI.getState().toast('No lyrics found online for this song.', 'info')
+      }
+    } catch (err) {
+      useUI.getState().toast((err as Error).message || 'Could not look up lyrics.', 'error')
+    } finally {
+      setFetching(false)
+    }
+  }
 
   useEffect(() => {
     if (!open) return
@@ -185,34 +242,7 @@ export function NowPlaying(): React.JSX.Element {
                 )}
 
                 {/* Progress */}
-                <div className="mt-5 flex items-center gap-3">
-                  <span className="w-10 text-right text-xs tabular-nums text-white/50">{formatTime(shown)}</span>
-                  <input
-                    type="range"
-                    className="range flex-1"
-                    min={0}
-                    max={Math.max(1, dur)}
-                    step={0.05}
-                    value={Math.min(shown, Math.max(1, dur))}
-                    disabled={!current || current.streamOnly}
-                    style={{ ['--fill' as string]: `${dur > 0 ? Math.min(100, (shown / dur) * 100) : 0}%` }}
-                    onChange={(e) => setScrub(Number(e.target.value))}
-                    onPointerUp={() => {
-                      if (scrub !== null) {
-                        player.seek(scrub)
-                        setScrub(null)
-                      }
-                    }}
-                    onKeyUp={() => {
-                      if (scrub !== null) {
-                        player.seek(scrub)
-                        setScrub(null)
-                      }
-                    }}
-                    aria-label="Playback position"
-                  />
-                  <span className="w-10 text-xs tabular-nums text-white/50">{formatTime(dur)}</span>
-                </div>
+                <NowPlayingProgress fallbackDuration={current?.duration || 0} disabled={!current || current.streamOnly} />
 
                 {/* Controls */}
                 <div className="mt-4 flex items-center justify-center gap-4">
@@ -255,6 +285,11 @@ export function NowPlaying(): React.JSX.Element {
                 </div>
                 {current && (
                   <div className="flex items-center gap-1">
+                    {!current.lyrics && (
+                      <button className="icon-btn h-8 w-8" title="Find lyrics online" disabled={fetching} onClick={() => void findLyrics()}>
+                        {fetching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+                      </button>
+                    )}
                     <button className="icon-btn h-8 w-8" title="Import .lrc file" onClick={async () => {
                       const updated = await window.auralis.lyrics.importLrc(current.id)
                       if (updated) {
@@ -272,18 +307,21 @@ export function NowPlaying(): React.JSX.Element {
               </div>
               <div className="min-h-0 flex-1 px-4">
                 {current?.lyrics && lines.length ? (
-                  <LyricsPanel lines={lines} synced={synced} activeIdx={activeIdx} />
+                  <LyricsPane lines={lines} synced={synced} />
                 ) : (
                   <div className="flex h-full flex-col items-center justify-center px-6 text-center">
                     <Sparkles className="mb-3 h-8 w-8 text-white/25" />
                     <p className="font-display text-lg font-semibold text-white/85">{current ? 'No lyrics yet' : 'Lyrics live here'}</p>
                     <p className="mt-1 max-w-xs text-xs leading-relaxed text-white/40">
                       {current
-                        ? 'Import an .lrc file with timestamps for synced lyrics, or write the lyrics by hand.'
-                        : 'Play a song to see its lyrics. Auralis reads embedded lyrics, .lrc files and manual text.'}
+                        ? 'Auralis looks for lyrics automatically. You can also search online, import an .lrc file or write them by hand.'
+                        : 'Play a song to see its lyrics. Auralis reads embedded lyrics and .lrc files, or finds them online.'}
                     </p>
                     {current && (
-                      <div className="mt-4 flex gap-2">
+                      <div className="mt-4 flex flex-wrap justify-center gap-2">
+                        <button className="btn-primary !py-1.5 !text-xs" disabled={fetching} onClick={() => void findLyrics()}>
+                          {fetching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />} Find lyrics online
+                        </button>
                         <button className="btn-ghost !py-1.5 !text-xs" onClick={async () => {
                           const updated = await window.auralis.lyrics.importLrc(current.id)
                           if (updated) {
@@ -293,7 +331,7 @@ export function NowPlaying(): React.JSX.Element {
                         }}>
                           <Import className="h-3.5 w-3.5" /> Import .lrc
                         </button>
-                        <button className="btn-primary !py-1.5 !text-xs" onClick={() => useUI.getState().openLyricsEditor(current.id)}>
+                        <button className="btn-ghost !py-1.5 !text-xs" onClick={() => useUI.getState().openLyricsEditor(current.id)}>
                           <FileText className="h-3.5 w-3.5" /> Add lyrics
                         </button>
                       </div>

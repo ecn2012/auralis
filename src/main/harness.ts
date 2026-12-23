@@ -320,6 +320,14 @@ export async function runHarness(win: BrowserWindow, ctx: IpcContext): Promise<v
         await sleep(900)
         await capture(file)
       }
+      // Settings → About: update checker card after a real check.
+      await js(win, `window.__auralis?.go('settings')`)
+      await sleep(500)
+      await js(win, `(() => { const b = [...document.querySelectorAll('button')].find((x) => (x.textContent || '').includes('About Auralis')); if (b) b.click(); return !!b })()`)
+      await sleep(500)
+      await js(win, `window.auralis.updates.check()`)
+      await sleep(1000)
+      await capture('17-settings-about')
       // Now playing view
       await js(win, `window.__auralis?.playSong(${localSongs[0]?.id})`)
       await sleep(900)

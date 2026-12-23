@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Account, AppInfo, DownloadItem, PlatformStatus, SyncStatus } from '@shared/types'
+import type { Account, AppInfo, DownloadItem, PlatformStatus, SyncStatus, UpdateStatus } from '@shared/types'
 
 // ---------------- Auth ----------------
 
@@ -122,6 +122,54 @@ export function initSyncSubscriptions(onApplied: () => void): void {
   window.auralis.sync.onStatus((status) => useSync.setState({ status }))
   window.auralis.sync.onApplied(onApplied)
   void useSync.getState().refresh()
+}
+
+// ---------------- Updates ----------------
+
+interface UpdateState {
+  status: UpdateStatus | null
+  checking: boolean
+  loaded: boolean
+  setStatus(status: UpdateStatus): void
+  check(): Promise<UpdateStatus | null>
+}
+
+let updatesSubscribed = false
+
+export const useUpdate = create<UpdateState>()((set) => ({
+  status: null,
+  checking: false,
+  loaded: false,
+  setStatus(status) {
+    set({ status, loaded: true })
+  },
+  async check() {
+    set({ checking: true })
+    try {
+      const status = await window.auralis.updates.check()
+      set({ status, loaded: true })
+      return status
+    } catch {
+      return null
+    } finally {
+      set({ checking: false })
+    }
+  }
+}))
+
+export function initUpdateSubscriptions(onAvailable: (status: UpdateStatus) => void): void {
+  if (updatesSubscribed) return
+  updatesSubscribed = true
+  window.auralis.updates.onStatus((status) => {
+    useUpdate.getState().setStatus(status)
+    if (status.available) onAvailable(status)
+  })
+  void window.auralis.updates
+    .status()
+    .then((status) => {
+      if (status) useUpdate.getState().setStatus(status)
+    })
+    .catch(() => {})
 }
 
 // ---------------- App info ----------------

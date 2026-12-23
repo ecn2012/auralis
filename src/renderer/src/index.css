@@ -100,10 +100,10 @@ button {
 
 @layer components {
   .glass {
-    @apply rounded-2xl border border-white/[0.07] bg-white/[0.035] backdrop-blur-xl;
+    @apply rounded-2xl border border-white/[0.07] bg-white/[0.04] backdrop-blur-md;
   }
   .glass-strong {
-    @apply rounded-2xl border border-white/10 bg-[#100c24]/80 backdrop-blur-2xl;
+    @apply rounded-2xl border border-white/10 bg-[#100c24]/85 backdrop-blur-lg;
   }
   .btn {
     @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-40;
@@ -223,37 +223,28 @@ input[type='range'].eq-range::-webkit-slider-thumb {
     radial-gradient(ellipse 65% 55% at 55% 112%, var(--glow-c), transparent 62%),
     linear-gradient(180deg, var(--bg-1), var(--bg-2) 70%);
 }
+/* Static soft glows instead of animated blur filters: keeps scrolling smooth on low-end GPUs. */
 .app-bg::before,
 .app-bg::after {
   content: '';
   position: absolute;
   border-radius: 999px;
-  filter: blur(90px);
-  opacity: 0.5;
-  animation: drift 22s ease-in-out infinite alternate;
+  opacity: 0.35;
+  pointer-events: none;
 }
 .app-bg::before {
-  width: 520px;
-  height: 520px;
+  width: 560px;
+  height: 560px;
   left: -120px;
-  top: 10%;
-  background: rgba(var(--accent-rgb), 0.28);
+  top: 8%;
+  background: radial-gradient(circle, rgba(var(--accent-rgb), 0.32), transparent 68%);
 }
 .app-bg::after {
-  width: 460px;
-  height: 460px;
-  right: -100px;
-  bottom: -80px;
-  background: rgba(59, 130, 246, 0.22);
-  animation-delay: -8s;
-}
-@keyframes drift {
-  0% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  100% {
-    transform: translate3d(60px, 40px, 0) scale(1.15);
-  }
+  width: 520px;
+  height: 520px;
+  right: -110px;
+  bottom: -90px;
+  background: radial-gradient(circle, rgba(59, 130, 246, 0.26), transparent 68%);
 }
 
 .noise {

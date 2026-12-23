@@ -183,6 +183,12 @@ export interface PlatformStatus {
   connectedAt: number | null
 }
 
+export interface LyricsFetchResult {
+  fetched: boolean
+  song: Song | null
+  message: string
+}
+
 export interface SyncStatus {
   enabled: boolean
   state: 'disabled' | 'idle' | 'syncing' | 'synced' | 'offline' | 'error'
@@ -219,7 +225,20 @@ export interface AppSettings {
   syncServerUrl: string
   showVisualizer: boolean
   visualizerStyle: 'bars' | 'wave' | 'circular' | 'spectrum'
+  autoFetchLyrics: boolean
+  autoCheckUpdates: boolean
   activeProfileId: number | null
+}
+
+export interface UpdateStatus {
+  currentVersion: string
+  latestVersion: string | null
+  available: boolean
+  url: string | null
+  notes: string
+  publishedAt: string | null
+  checkedAt: number
+  error: string | null
 }
 
 export interface AppInfo {

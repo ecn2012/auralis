@@ -108,12 +108,49 @@ function SleepTimerPopover({ onClose }: { onClose: () => void }): React.JSX.Elem
   )
 }
 
+/** Subscribes to currentTime so only the progress slider re-renders on time updates. */
+function PlayerProgress({ fallbackDuration, disabled }: { fallbackDuration: number; disabled: boolean }): React.JSX.Element {
+  const currentTime = usePlayer((s) => s.currentTime)
+  const duration = usePlayer((s) => s.duration)
+  const seek = usePlayer((s) => s.seek)
+  const [scrub, setScrub] = useState<number | null>(null)
+  const dur = duration || fallbackDuration || 0
+  const shownTime = scrub ?? currentTime
+  const pct = dur > 0 ? Math.min(100, (shownTime / dur) * 100) : 0
+  const commit = (): void => {
+    if (scrub !== null) {
+      seek(scrub)
+      setScrub(null)
+    }
+  }
+  return (
+    <div className="flex w-full items-center gap-2.5">
+      <span className="w-9 text-right text-[11px] tabular-nums text-white/45">{formatTime(shownTime)}</span>
+      <div className="relative flex-1">
+        <input
+          type="range"
+          className="range"
+          min={0}
+          max={Math.max(1, dur)}
+          step={0.05}
+          value={Math.min(shownTime, Math.max(1, dur))}
+          disabled={disabled || dur <= 0}
+          style={{ ['--fill' as string]: `${pct}%` }}
+          onChange={(e) => setScrub(Number(e.target.value))}
+          onPointerUp={commit}
+          onKeyUp={commit}
+          aria-label="Playback position"
+        />
+      </div>
+      <span className="w-9 text-[11px] tabular-nums text-white/45">{formatTime(dur)}</span>
+    </div>
+  )
+}
+
 export function PlayerBar(): React.JSX.Element {
   const current = usePlayer((s) => s.current)
   const isPlaying = usePlayer((s) => s.isPlaying)
   const loading = usePlayer((s) => s.loading)
-  const currentTime = usePlayer((s) => s.currentTime)
-  const duration = usePlayer((s) => s.duration)
   const volume = usePlayer((s) => s.volume)
   const muted = usePlayer((s) => s.muted)
   const shuffle = usePlayer((s) => s.shuffle)
@@ -124,7 +161,6 @@ export function PlayerBar(): React.JSX.Element {
   const toggle = usePlayer((s) => s.toggle)
   const next = usePlayer((s) => s.next)
   const prev = usePlayer((s) => s.prev)
-  const seek = usePlayer((s) => s.seek)
   const setVolume = usePlayer((s) => s.setVolume)
   const toggleMute = usePlayer((s) => s.toggleMute)
   const toggleShuffle = usePlayer((s) => s.toggleShuffle)
@@ -134,7 +170,6 @@ export function PlayerBar(): React.JSX.Element {
   const openNowPlaying = (): void => useUI.setState({ nowPlayingOpen: true })
   const queueOpen = useUI((s) => s.queueOpen)
 
-  const [scrub, setScrub] = useState<number | null>(null)
   const [sleepOpen, setSleepOpen] = useState(false)
   const sleepRef = useRef<HTMLDivElement | null>(null)
 
@@ -149,9 +184,6 @@ export function PlayerBar(): React.JSX.Element {
 
   const song = current
   const cover = coverSrc(song)
-  const dur = duration || song?.duration || 0
-  const shownTime = scrub ?? currentTime
-  const pct = dur > 0 ? Math.min(100, (shownTime / dur) * 100) : 0
   const volPct = Math.round((muted ? 0 : volume) * 100)
 
   const toggleFavorite = (): void => {
@@ -280,36 +312,7 @@ export function PlayerBar(): React.JSX.Element {
             </button>
           </div>
 
-          <div className="flex w-full items-center gap-2.5">
-            <span className="w-9 text-right text-[11px] tabular-nums text-white/45">{formatTime(shownTime)}</span>
-            <div className="relative flex-1">
-              <input
-                type="range"
-                className="range"
-                min={0}
-                max={Math.max(1, dur)}
-                step={0.05}
-                value={Math.min(shownTime, Math.max(1, dur))}
-                disabled={!song || song.streamOnly || dur <= 0}
-                style={{ ['--fill' as string]: `${pct}%` }}
-                onChange={(e) => setScrub(Number(e.target.value))}
-                onPointerUp={() => {
-                  if (scrub !== null) {
-                    seek(scrub)
-                    setScrub(null)
-                  }
-                }}
-                onKeyUp={() => {
-                  if (scrub !== null) {
-                    seek(scrub)
-                    setScrub(null)
-                  }
-                }}
-                aria-label="Playback position"
-              />
-            </div>
-            <span className="w-9 text-[11px] tabular-nums text-white/45">{formatTime(dur)}</span>
-          </div>
+          <PlayerProgress fallbackDuration={song?.duration || 0} disabled={!song || song.streamOnly} />
         </div>
 
         {/* Right controls */}

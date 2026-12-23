@@ -15,6 +15,7 @@ import {
   PlayCircle,
   Plug,
   RefreshCw,
+  Rocket,
   RotateCcw,
   Settings as SettingsIcon,
   SlidersHorizontal,
@@ -24,7 +25,7 @@ import {
 } from 'lucide-react'
 import type { AppSettings } from '@shared/types'
 import { useSettings } from '../store/settings'
-import { useAppInfo, useSync } from '../store/features'
+import { useAppInfo, useSync, useUpdate } from '../store/features'
 import { useUI } from '../store/ui'
 import { PageHeader } from '../components/Page'
 import { EqualizerPanel } from '../components/Equalizer'
@@ -163,6 +164,7 @@ function PlaybackSection(): React.JSX.Element {
           <Toggle checked={s.gapless} onChange={(v) => void update({ gapless: v })} title="Gapless preloading" description="Preloads the next track in the queue so the gap between songs is as small as the engine allows." />
           <Toggle checked={s.resumePlayback} onChange={(v) => void update({ resumePlayback: v })} title="Remember playback position" description="Reopens your last song at the exact position when you start Auralis again." />
           <Toggle checked={s.showVisualizer} onChange={(v) => void update({ showVisualizer: v })} title="Show visualiser in Now Playing" description="The canvas reacts to the actual audio output through a Web Audio analyser." />
+          <Toggle checked={s.autoFetchLyrics} onChange={(v) => void update({ autoFetchLyrics: v })} title="Fetch lyrics automatically" description="When a local song has no embedded lyrics, Auralis looks up synced lyrics on LRCLIB (free, no account) and saves them." />
           <div className="flex items-center justify-between gap-4 rounded-2xl border border-white/[0.06] bg-white/[0.025] px-4 py-3.5">
             <div>
               <p className="text-[13.5px] font-medium text-white/90">Visualiser style</p>
@@ -546,7 +548,9 @@ function DataSection(): React.JSX.Element {
                     startMinimized: false,
                     launchOnStartup: false,
                     miniAlwaysOnTop: true,
-                    globalShortcuts: true
+                    globalShortcuts: true,
+                    autoFetchLyrics: true,
+                    autoCheckUpdates: true
                   })
                   toast('Preferences reset to defaults.', 'success')
                 }
@@ -597,9 +601,87 @@ function ShortcutsSection(): React.JSX.Element {
   )
 }
 
+function UpdateCard(): React.JSX.Element {
+  const settings = useSettings((st) => st.settings)!
+  const update = useSettings((st) => st.update)
+  const status = useUpdate((st) => st.status)
+  const checking = useUpdate((st) => st.checking)
+  const toast = useUI((st) => st.toast)
+
+  const runCheck = async (): Promise<void> => {
+    const res = await useUpdate.getState().check()
+    if (!res) {
+      toast('Could not check for updates.', 'error')
+      return
+    }
+    if (res.error) toast(res.error, 'error')
+    else if (res.available) toast(`Auralis ${res.latestVersion} is available.`, 'success')
+    else toast('You are on the latest version.', 'info')
+  }
+
+  return (
+    <section className="glass mb-4 p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="flex items-center gap-2 font-display text-[17px] font-semibold text-white">
+            <Rocket className="h-4 w-4 text-[color:var(--accent)]" /> Software updates
+          </h2>
+          <p className="mt-1 text-xs leading-relaxed text-white/40">
+            Auralis checks GitHub Releases for a newer version at startup and every 6 hours. It never installs anything without you.
+          </p>
+        </div>
+        <button className="btn-primary !py-2 !text-xs" onClick={() => void runCheck()} disabled={checking}>
+          <RefreshCw className={cn('h-3.5 w-3.5', checking && 'animate-spin')} /> {checking ? 'Checking…' : 'Check for updates'}
+        </button>
+      </div>
+
+      <div className="mt-4 rounded-2xl border border-white/[0.06] bg-white/[0.025] px-4 py-3.5">
+        {status?.available ? (
+          <div>
+            <p className="text-[13.5px] font-semibold text-emerald-200">
+              Version {status.latestVersion} is available — you have {status.currentVersion}.
+            </p>
+            {status.notes && (
+              <p className="mt-2 max-h-28 overflow-y-auto whitespace-pre-line text-xs leading-relaxed text-white/50">{status.notes.slice(0, 800)}</p>
+            )}
+            <button
+              className="btn-primary mt-3 !py-1.5 !text-xs"
+              onClick={() => status.url && void window.auralis.app.openExternal(status.url)}
+            >
+              <Download className="h-3.5 w-3.5" /> Download update
+            </button>
+          </div>
+        ) : status?.error ? (
+          <p className="text-xs text-amber-200/85">Could not check for updates: {status.error}</p>
+        ) : status ? (
+          <p className="text-[13px] text-white/70">
+            You are on the latest version <span className="font-semibold text-white">{status.currentVersion}</span>.
+          </p>
+        ) : (
+          <p className="text-xs text-white/45">No update check has run yet. Click “Check for updates” to look now.</p>
+        )}
+        {status && (
+          <p className="mt-1.5 text-[11px] text-white/30">Last checked {formatDateTime(status.checkedAt)}</p>
+        )}
+      </div>
+
+      <div className="mt-3">
+        <Toggle
+          checked={settings.autoCheckUpdates}
+          onChange={(v) => void update({ autoCheckUpdates: v })}
+          title="Check for updates automatically"
+          description="Checks once after startup and then every 6 hours. You get a notice when a new version is ready."
+        />
+      </div>
+    </section>
+  )
+}
+
 function AboutSection(): React.JSX.Element {
   const info = useAppInfo((st) => st.info)
   return (
+    <>
+    <UpdateCard />
     <div className="glass relative overflow-hidden p-7">
       <div className="pointer-events-none absolute -right-24 -top-28 h-80 w-80 rounded-full bg-[radial-gradient(circle,rgba(var(--accent-rgb),0.4),transparent_65%)] blur-2xl" />
       <div className="relative flex flex-col items-start gap-5 sm:flex-row">
@@ -636,6 +718,7 @@ function AboutSection(): React.JSX.Element {
         <p className="relative mt-4 selectable font-mono text-[10.5px] text-white/25">Data folder: {info.dataDir}</p>
       )}
     </div>
+    </>
   )
 }
 

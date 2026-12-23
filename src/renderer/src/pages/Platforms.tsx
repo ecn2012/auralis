@@ -5,15 +5,11 @@ import type { PlatformStatus } from '@shared/types'
 import { usePlatforms } from '../store/features'
 import { useUI } from '../store/ui'
 import { PageHeader, InfoNote } from '../components/Page'
+import { PlatformBadge } from '../components/PlatformIcon'
 import { cn, formatDate, platformColor } from '../lib/utils'
 
 function PlatformGlyph({ status, size = 'h-12 w-12' }: { status: PlatformStatus; size?: string }): React.JSX.Element {
-  return (
-    <span className={cn('relative flex shrink-0 items-center justify-center overflow-hidden rounded-2xl text-lg font-bold text-white shadow-lg', size)} style={{ background: `linear-gradient(135deg, ${platformColor(status.id)}, ${platformColor(status.id)}66)` }}>
-      <span className="absolute inset-0 bg-gradient-to-br from-white/25 to-transparent" />
-      <span className="relative">{status.name.charAt(0)}</span>
-    </span>
-  )
+  return <PlatformBadge platform={status.id} size={size} iconClass="h-6 w-6" />
 }
 
 const STATE_STYLE: Record<PlatformStatus['state'], { label: string; className: string }> = {

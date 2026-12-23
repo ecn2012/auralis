@@ -35,6 +35,8 @@ export function defaultSettings(userDataDir: string): AppSettings {
     syncServerUrl: 'http://127.0.0.1:8787',
     showVisualizer: true,
     visualizerStyle: 'bars',
+    autoFetchLyrics: true,
+    autoCheckUpdates: true,
     activeProfileId: null
   }
 }

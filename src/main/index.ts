@@ -11,6 +11,7 @@ import { DownloadManager } from './downloads'
 import { SyncManager } from './sync'
 import { registerIpc, getLastMiniState, type IpcContext } from './ipc'
 import { handleMediaProtocol, registerMediaScheme } from './protocol'
+import { UpdateChecker } from './updater'
 import { runHarness } from './harness'
 
 
@@ -62,6 +63,7 @@ let miniWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 let isQuitting = false
 let ctx: IpcContext | null = null
+let updaterRef: UpdateChecker | null = null
 let lastCloseHiddenToast = 0
 
 function resourcesDir(): string {
@@ -334,6 +336,13 @@ async function bootstrap(): Promise<void> {
   sync.onStatus((status) => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('sync:status-changed', status)
   })
+  const updater = new UpdateChecker(
+    () => app.getVersion(),
+    (status) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('updates:status', status)
+    }
+  )
+  updaterRef = updater
 
   ctx = {
     db,
@@ -351,6 +360,8 @@ async function bootstrap(): Promise<void> {
     openMini,
     closeMini,
     setMiniAlwaysOnTop,
+    checkUpdates: () => updater.check(),
+    getUpdateStatus: () => updater.lastStatus,
     refreshIntegration: () => {
       buildTray()
       registerGlobalShortcuts()
@@ -382,6 +393,8 @@ async function bootstrap(): Promise<void> {
   setTimeout(() => {
     if (settings.current.syncEnabled && sync.hasCredentials()) void sync.run()
   }, 3000)
+  // Automatic update check: once after startup, then every 6 hours.
+  updater.startAuto(() => ctx?.settings.current.autoCheckUpdates !== false)
 
   if (process.env.AURALIS_SMOKE || process.env.AURALIS_CAPTURE) {
     void runHarness(mainWindow, ctx)
@@ -397,6 +410,7 @@ app.on('before-quit', () => {
   isQuitting = true
   try {
     ctx?.auth.endEphemeralSessions()
+    updaterRef?.stopAuto()
     ctx?.library.close()
     globalShortcut.unregisterAll()
     ctx?.db.close()

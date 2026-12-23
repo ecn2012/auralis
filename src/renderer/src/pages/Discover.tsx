@@ -10,8 +10,9 @@ import { AlbumCard, ArtistCard, SongCard } from '../components/Cards'
 import { EmptyState } from '../components/EmptyState'
 import { PageHeader, Section, CardRow, InfoNote } from '../components/Page'
 import { Artwork } from '../components/Artwork'
+import { PlatformBadge } from '../components/PlatformIcon'
 import { groupAlbums, groupArtists, recentlyAdded } from '../lib/selectors'
-import { formatTime, platformColor, platformLabel } from '../lib/utils'
+import { formatTime, platformLabel } from '../lib/utils'
 
 export function DiscoverPage(): React.JSX.Element {
   const songs = useLibrary((s) => s.songs)
@@ -193,9 +194,7 @@ export function DiscoverPage(): React.JSX.Element {
                 onClick={() => navigate('platforms')}
                 className="glass flex items-center gap-3.5 p-4 text-left transition hover:border-white/15"
               >
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-base font-bold text-white shadow-lg" style={{ background: `linear-gradient(135deg, ${platformColor(p.id)}, ${platformColor(p.id)}77)` }}>
-                  {p.name.charAt(0)}
-                </span>
+                <PlatformBadge platform={p.id} size="h-11 w-11" iconClass="h-6 w-6" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold text-white">{p.name}</span>
                   <span className="block truncate text-xs text-white/45">{p.connected ? 'Connected' : p.state === 'needs-config' ? 'Needs developer credentials' : p.state === 'link-only' ? 'Link detection only' : 'Not connected'}</span>
