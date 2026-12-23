@@ -688,7 +688,7 @@ function AboutSection(): React.JSX.Element {
         <Logo size={88} className="drop-shadow-[0_0_35px_rgba(139,92,246,0.55)]" />
         <div className="min-w-0 flex-1">
           <h2 className="text-gradient font-display text-[28px] font-semibold tracking-wide">AURALIS</h2>
-          <p className="mt-1 text-xs font-medium uppercase tracking-[0.2em] text-white/35">Version {info?.version || '1.0.0'} · Windows desktop</p>
+          <p className="mt-1 text-xs font-medium uppercase tracking-[0.2em] text-white/35">Version {info?.version || '1.1.0'} · Windows desktop</p>
           <p className="mt-3 max-w-xl text-sm leading-relaxed text-white/55">
             A premium desktop music player. Bring your local library, playlists, equaliser, visualiser, synced lyrics, downloads and connected platforms together in one calm, fast, beautiful place. Free forever — no subscription, no credits, no locked features.
           </p>

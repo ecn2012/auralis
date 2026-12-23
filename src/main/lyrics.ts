@@ -4,7 +4,7 @@ import type { Song } from '../shared/types'
 import { pickBestLyrics, type LrclibResult, type PickedLyrics } from '../shared/lyrics'
 
 const LRCLIB_BASE = 'https://lrclib.net/api'
-const USER_AGENT = 'Auralis/1.0.0 (https://github.com/ecn2012/auralis)'
+const USER_AGENT = 'Auralis/1.1.0 (https://github.com/ecn2012/auralis)'
 const TIMEOUT_MS = 9000
 
 async function fetchJson(url: string): Promise<{ ok: boolean; status: number; data: unknown }> {

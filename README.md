@@ -14,8 +14,8 @@ Windows 10/11 (x64) builds are attached to the [latest release](https://github.c
 
 | File | What it is |
 | --- | --- |
-| `Auralis-1.0.0-setup.exe` | Installer (choose the folder, creates Desktop and Start Menu shortcuts, adds an uninstaller) |
-| `Auralis-1.0.0-portable.exe` | Portable single-file build — no installation, keeps its data in `%APPDATA%\Auralis` |
+| `Auralis-1.1.0-setup.exe` | Installer (choose the folder, creates Desktop and Start Menu shortcuts, adds an uninstaller) |
+| `Auralis-1.1.0-portable.exe` | Portable single-file build — no installation, keeps its data in `%APPDATA%\Auralis` |
 
 The builds are not code-signed, so Windows SmartScreen can show a warning for a new publisher. Choose **More info → Run anyway** if you trust the source.
 
@@ -97,7 +97,7 @@ npm run build:win      # installer + portable into release/
 npm run dev            # development with hot reload
 ```
 
-`npm run build:win` writes `release/Auralis-1.0.0-setup.exe`, `release/Auralis-1.0.0-portable.exe` and the unpacked app under `release/win-unpacked/`.
+`npm run build:win` writes `release/Auralis-1.1.0-setup.exe`, `release/Auralis-1.1.0-portable.exe` and the unpacked app under `release/win-unpacked/`.
 
 More: [docs/BUILD.md](docs/BUILD.md) · [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
 
