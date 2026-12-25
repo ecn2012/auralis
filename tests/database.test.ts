@@ -1,0 +1,143 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { SCHEMA_VERSION, openDb, openDbDetailed, type Db } from '../src/main/db'
+import { HistoryManager } from '../src/main/history'
+
+let dir = ''
+let db: Db | null = null
+
+beforeAll(() => {
+  dir = mkdtempSync(join(tmpdir(), 'auralis-db-test-'))
+})
+
+afterAll(() => {
+  db?.close()
+  try {
+    rmSync(dir, { recursive: true, force: true })
+  } catch {}
+})
+
+function insertSong(d: Db, name: string): number {
+  return d.run(
+    "INSERT INTO songs (path, title, artist, album, duration, added_at, updated_at, source) VALUES (?,?,?,?,?,?,?, 'local')",
+    [join(dir, name), name, 'Artist', 'Album', 100, Date.now(), Date.now()]
+  ).lastId
+}
+
+describe('database reliability', () => {
+  it('creates a new database with the current schema version', async () => {
+    const file = join(dir, 'new.db')
+    db = await openDb(file)
+    expect(existsSync(file)).toBe(true)
+    expect(db.integrityCheck()).toBe(true)
+    expect(db.get<{ user_version: number }>('PRAGMA user_version')?.user_version).toBe(SCHEMA_VERSION)
+    // indexes from the idempotent migration exist
+    const indexes = db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type='index'").map((r) => r.name)
+    expect(indexes).toContain('idx_history_song')
+    expect(indexes).toContain('idx_songs_album')
+  })
+
+  it('keeps rows when a 1.1.0 database is reopened and does not make a needless backup', async () => {
+    const file = join(dir, 'v1.db')
+    const first = await openDb(file)
+    const id = insertSong(first, 'Keep Me')
+    first.run('INSERT INTO history (song_id, played_at, duration_played) VALUES (?,?,?)', [id, Date.now(), 12])
+    first.run("INSERT INTO settings (key, value) VALUES ('app', ?)", [JSON.stringify({ theme: 'ember', volume: 0.3 })])
+    first.close()
+    const before = readdirSync(dir).filter((f) => f.startsWith('v1.db')).length
+
+    const second = await openDbDetailed(file)
+    expect(second.backupPath).toBeNull()
+    expect(second.recoveredFromCorrupt).toBe(false)
+    expect(second.db.get<{ title: string }>('SELECT title FROM songs WHERE id = ?', [id])?.title).toBe('Keep Me')
+    expect(second.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM history')?.n).toBe(1)
+    expect(second.db.get<{ value: string }>("SELECT value FROM settings WHERE key='app'")?.value).toContain('ember')
+    expect(second.db.integrityCheck()).toBe(true)
+    second.db.close()
+    // the old file is not overwritten with extra backups on a clean reopen
+    expect(readdirSync(dir).filter((f) => f.startsWith('v1.db')).length).toBe(before)
+  })
+
+  it('adds missing columns without losing data (pre-sync_id database)', async () => {
+    const file = join(dir, 'old.db')
+    const base = await openDb(file)
+    insertSong(base, 'Old Song')
+    base.run("INSERT INTO playlists (name, created_at, updated_at) VALUES ('Old PLAYLIST', 1, 1)")
+    base.close()
+    // Simulate an older file whose playlists table has no sync_id column.
+    const { default: initSqlJs } = await import('sql.js')
+    const { createRequire } = await import('node:module')
+    const { readFileSync } = await import('node:fs')
+    const req = createRequire(import.meta.url)
+    const SQL = await initSqlJs({ wasmBinary: readFileSync(req.resolve('sql.js/dist/sql-wasm.wasm')) as unknown as ArrayBuffer })
+    const raw = new SQL.Database(readFileSync(file))
+    raw.exec('CREATE TABLE playlists_old AS SELECT id, name, description, cover_path, cover_url, created_at, updated_at, source, platform, external_url, deleted FROM playlists')
+    raw.exec('DROP TABLE playlists')
+    raw.exec('ALTER TABLE playlists_old RENAME TO playlists')
+    raw.exec('PRAGMA user_version = 1')
+    writeFileSync(file, Buffer.from(raw.export()))
+    raw.close()
+
+    const reopened = await openDbDetailed(file)
+    expect(reopened.backupPath).not.toBeNull()
+    expect(reopened.backupPath && existsSync(reopened.backupPath)).toBe(true)
+    const cols = reopened.db.all<{ name: string }>('PRAGMA table_info(playlists)').map((c) => c.name)
+    expect(cols).toContain('sync_id')
+    expect(reopened.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM playlists')?.n).toBe(1)
+    expect(reopened.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM songs')?.n).toBe(1)
+    reopened.db.close()
+  })
+
+  it('keeps an unreadable database file as a .corrupt backup and starts fresh', async () => {
+    const file = join(dir, 'broken.db')
+    writeFileSync(file, 'this is not a sqlite file')
+    const result = await openDbDetailed(file)
+    expect(result.recoveredFromCorrupt).toBe(true)
+    const backups = readdirSync(dir).filter((f) => f.startsWith('broken.db.corrupt-'))
+    expect(backups.length).toBe(1)
+    expect(result.db.integrityCheck()).toBe(true)
+    result.db.close()
+  })
+
+  it('rolls back a failed transaction completely', async () => {
+    const file = join(dir, 'tx.db')
+    const tx = await openDb(file)
+    const id = insertSong(tx, 'Atomic Song')
+    expect(() =>
+      tx.transaction(() => {
+        tx.run('UPDATE songs SET title = ? WHERE id = ?', ['Changed', id])
+        tx.run('INSERT INTO playlist_songs (playlist_id, song_id, position, added_at) VALUES (?,?,?,?)', [999, id, 0, 1])
+        throw new Error('boom')
+      })
+    ).toThrow('boom')
+    expect(tx.get<{ title: string }>('SELECT title FROM songs WHERE id = ?', [id])?.title).toBe('Atomic Song')
+    expect(tx.get<{ n: number }>('SELECT COUNT(*) AS n FROM playlist_songs')?.n).toBe(0)
+
+    // a successful transaction commits
+    tx.transaction(() => {
+      tx.run('UPDATE songs SET title = ? WHERE id = ?', ['Committed', id])
+    })
+    expect(tx.get<{ title: string }>('SELECT title FROM songs WHERE id = ?', [id])?.title).toBe('Committed')
+    tx.close()
+  })
+
+  it('records history in one transaction and keeps counts consistent', async () => {
+    const file = join(dir, 'hist.db')
+    const hist = await openDb(file)
+    const hm = new HistoryManager(hist)
+    const id = insertSong(hist, 'Counted')
+    hm.record(id, 30)
+    hm.record(id, 0)
+    hm.record(99999, 30)
+    expect(hm.list().length).toBe(1)
+    expect(hm.list()[0].song?.title).toBe('Counted')
+    expect(hist.get<{ play_count: number }>('SELECT play_count FROM songs WHERE id = ?', [id])?.play_count).toBe(1)
+    expect(hm.stats().totalPlays).toBe(1)
+    hm.clear()
+    expect(hm.list().length).toBe(0)
+    expect(hist.get<{ play_count: number }>('SELECT play_count FROM songs WHERE id = ?', [id])?.play_count).toBe(0)
+    hist.close()
+  })
+})

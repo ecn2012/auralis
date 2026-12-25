@@ -24,6 +24,7 @@ interface PlayerState {
   sleepEndsAt: number | null
   sleepAtTrackEnd: boolean
   error: string | null
+  failing: boolean
 
   playQueue(songs: Song[], startIndex?: number, opts?: { shuffle?: boolean }): void
   playSong(song: Song): void
@@ -62,6 +63,15 @@ let listenedInTrack = 0
 let playingSongId: number | null = null
 let resumeTimer: NodeJS.Timeout | null = null
 let volumeTimer: NodeJS.Timeout | null = null
+let restoreMetaHandler: (() => void) | null = null
+/**
+ * Incremented for every track load. Async steps compare against it so a late play(),
+ * resume or error from an older track can never change the state of the current track.
+ */
+let loadToken = 0
+/** True while the current track failed to load; used to auto-skip to the next valid track. */
+let trackFailed = false
+let consecutiveFailures = 0
 
 /** Adds the currently playing segment to the played-time counter. */
 function accumulatePlayTime(): void {
@@ -88,6 +98,7 @@ function recordListen(force = false): void {
   const { current, duration } = usePlayer.getState()
   if (!current || current.streamOnly || current.source !== 'local') return
   if (playingSongId !== null && current.id !== playingSongId) return
+  // Forced calls (track ended, sleep timer) include the time played since the last pause/switch.
   const live = playStartedAt > 0 ? Math.max(0, (Date.now() - playStartedAt) / 1000) : 0
   const heard = listenedInTrack + live
   const trackDuration = duration || current.duration || 0
@@ -122,25 +133,55 @@ function preloadNext(): void {
   if (url && preloader.src !== url) preloader.src = url
 }
 
-async function startPlayback(): Promise<void> {
+function isPlayableLocal(song: Song | null | undefined): boolean {
+  return !!song && !song.streamOnly && song.source !== 'platform' && !!song.path
+}
+
+async function startPlayback(token: number): Promise<void> {
   try {
+    // The listen clock starts now (not on the first 'playing' event) so a track that is
+    // switched away from before the first 'playing' event still records the time it played.
+    if (token === loadToken && playStartedAt === 0) playStartedAt = Date.now()
     await engine.resumeContext()
+    if (token !== loadToken) return
     await audio.play()
   } catch (err) {
     const name = (err as Error).name
-    if (name === 'AbortError') return
+    if (name === 'AbortError' || name === 'NotAllowedError') return
+    if (token !== loadToken) return
     usePlayer.setState({ isPlaying: false, loading: false, error: (err as Error).message || 'Playback could not start.' })
   }
 }
 
+function unloadAudio(): void {
+  try {
+    audio.pause()
+    audio.removeAttribute('src')
+    audio.load()
+  } catch {}
+}
+
+function clearRestoreMetaHandler(): void {
+  if (restoreMetaHandler) {
+    audio.removeEventListener('loadedmetadata', restoreMetaHandler)
+    restoreMetaHandler = null
+  }
+}
+
 function loadTrack(song: Song, autoplay: boolean): void {
+  loadToken++
+  const token = loadToken
+  trackFailed = false
+  consecutiveFailures = 0
+  clearRestoreMetaHandler()
   // Flush the outgoing track's listen before switching state.
   accumulatePlayTime()
   recordListen()
   preloader.removeAttribute('src')
-  resetListenState(song.streamOnly || song.source === 'platform' ? null : song.id)
-  usePlayer.setState({ current: song, currentTime: 0, duration: song.duration || 0, error: null, loading: true, isPlaying: false })
-  if (song.streamOnly || song.source === 'platform' || !song.path) {
+  resetListenState(isPlayableLocal(song) ? song.id : null)
+  usePlayer.setState({ current: song, currentTime: 0, duration: song.duration || 0, error: null, loading: true, isPlaying: false, failing: false })
+  if (!isPlayableLocal(song)) {
+    unloadAudio()
     usePlayer.setState({ loading: false, error: null, isPlaying: false })
     if (song.externalUrl) {
       void window.auralis.app.openExternal(song.externalUrl).catch(() => {})
@@ -150,9 +191,42 @@ function loadTrack(song: Song, autoplay: boolean): void {
   }
   audio.src = mediaUrl(song.path) || ''
   audio.load()
-  if (autoplay) void startPlayback()
+  if (autoplay) void startPlayback(token)
   else usePlayer.setState({ loading: false })
   persistResume()
+}
+
+/**
+ * Handles a load error for the current track: shows a clear message and, during automatic
+ * playback, moves on to the next playable track instead of getting stuck. Gives up after
+ * a few consecutive failures so a queue of broken files does not loop.
+ */
+function handleTrackError(): void {
+  if (!audio.src || audio.src === 'about:blank') return
+  const st = usePlayer.getState()
+  if (st.failing) return
+  trackFailed = true
+  consecutiveFailures++
+  const name = st.current?.title || 'This track'
+  usePlayer.setState({
+    isPlaying: false,
+    loading: false,
+    failing: false,
+    error: `“${name}” could not be played. The file may be missing or in an unsupported format.`
+  })
+  const { queue, index } = st
+  const canContinue = queue.length > 1 && consecutiveFailures <= 3
+  if (canContinue) {
+    const nextIndex = index + 1 < queue.length ? index + 1 : 0
+    const next = queue[nextIndex]
+    if (next && next.id !== st.current?.id) {
+      usePlayer.setState({ index: nextIndex })
+      const failuresBefore = consecutiveFailures
+      loadTrack(next, true)
+      consecutiveFailures = failuresBefore
+      trackFailed = false
+    }
+  }
 }
 
 export const usePlayer = create<PlayerState>()((set, get) => ({
@@ -171,6 +245,7 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
   sleepEndsAt: null,
   sleepAtTrackEnd: false,
   error: null,
+  failing: false,
 
   playQueue(songs, startIndex = 0, opts = {}) {
     if (!songs.length) return
@@ -200,9 +275,7 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     const newQueue = [...queue]
     const insertAt = playNext ? index + 1 : newQueue.length
     newQueue.splice(insertAt, 0, song)
-    let newIndex = index
-    if (playNext) newIndex = index
-    set({ queue: newQueue, baseQueue: [...baseQueue, song], index: newIndex })
+    set({ queue: newQueue, baseQueue: [...baseQueue, song], index })
     useUI.getState().toast(playNext ? `“${song.title}” plays next.` : `“${song.title}” added to the queue.`, 'success')
   },
 
@@ -215,14 +288,13 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     if (i < index) newIndex = index - 1
     else if (i === index) {
       if (!newQueue.length) {
+        loadToken++
         accumulatePlayTime()
         recordListen()
         resetListenState(null)
         set({ queue: [], baseQueue: [], index: 0 })
-        audio.pause()
-        audio.removeAttribute('src')
-        audio.load()
-        set({ current: null, isPlaying: false, currentTime: 0, duration: 0 })
+        unloadAudio()
+        set({ current: null, isPlaying: false, loading: false, currentTime: 0, duration: 0 })
         return
       }
       newIndex = Math.min(index, newQueue.length - 1)
@@ -263,12 +335,18 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
   play() {
     const { current } = get()
     if (!current) return
-    if (current.streamOnly || current.source === 'platform') {
+    if (!isPlayableLocal(current)) {
       loadTrack(current, false)
       return
     }
+    if (trackFailed && get().error) {
+      // Retry the failed track from the start.
+      loadTrack(current, true)
+      return
+    }
     if (!audio.src && current.path) audio.src = mediaUrl(current.path) || ''
-    void startPlayback()
+    const token = loadToken
+    void startPlayback(token)
   },
 
   pause() {
@@ -278,11 +356,18 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
   next(auto = false) {
     const { queue, index, repeat, current } = get()
     if (!queue.length) return
-    if (auto && repeat === 'one') {
-      audio.currentTime = 0
+    if (auto && repeat === 'one' && isPlayableLocal(current)) {
+      try {
+        audio.currentTime = 0
+      } catch {}
       resetListenState(current?.id ?? null)
       playStartedAt = Date.now()
-      void startPlayback()
+      const token = loadToken
+      void startPlayback(token)
+      return
+    }
+    if (auto && repeat === 'one') {
+      loadTrack(current as Song, true)
       return
     }
     let nextIndex = index + 1
@@ -301,7 +386,9 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     const { queue, index } = get()
     if (!queue.length) return
     if (audio.currentTime > 3 && !get().current?.streamOnly) {
-      audio.currentTime = 0
+      try {
+        audio.currentTime = 0
+      } catch {}
       set({ currentTime: 0 })
       return
     }
@@ -326,7 +413,7 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     if (vol > 0 && audio.muted) audio.muted = false
     set({ volume: vol, muted: audio.muted })
     if (volumeTimer) clearTimeout(volumeTimer)
-    volumeTimer = setTimeout(() => void useSettings.getState().update({ volume: vol }).catch(() => {}), 500)
+    volumeTimer = setTimeout(() => void useSettings.getState().update({ volume: vol }).catch(() => {}), 250)
   },
 
   toggleMute() {
@@ -388,17 +475,24 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     audio.volume = settings.volume
     if (!settings.resumePlayback || !settings.lastTrackId) return
     const song = songs.find((s) => s.id === settings.lastTrackId)
-    if (!song || song.streamOnly || !song.path) return
+    if (!song || !isPlayableLocal(song)) return
     const pos = Math.max(0, Math.min(settings.lastPosition || 0, Math.max(0, (song.duration || 0) - 1)))
+    loadToken++
+    clearRestoreMetaHandler()
     resetListenState(song.id)
-    set({ current: song, queue: [song], baseQueue: [song], index: 0, currentTime: pos, duration: song.duration || 0 })
+    set({ current: song, queue: [song], baseQueue: [song], index: 0, currentTime: pos, duration: song.duration || 0, loading: true, error: null })
     audio.src = mediaUrl(song.path) || ''
+    const targetSongId = song.id
+    // Listener is removed on metadata load, on track switch, and before quit to avoid leaks.
     const onMeta = (): void => {
+      clearRestoreMetaHandler()
+      if (usePlayer.getState().current?.id !== targetSongId) return
       try {
         audio.currentTime = pos
       } catch {}
-      audio.removeEventListener('loadedmetadata', onMeta)
+      usePlayer.setState({ loading: false })
     }
+    restoreMetaHandler = onMeta
     audio.addEventListener('loadedmetadata', onMeta)
     audio.load()
   },
@@ -415,13 +509,12 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
   removeSong(songId) {
     const { current, queue, baseQueue, index } = get()
     if (current?.id === songId) {
+      loadToken++
       accumulatePlayTime()
       recordListen()
       resetListenState(null)
-      audio.pause()
-      audio.removeAttribute('src')
-      audio.load()
-      set({ current: null, isPlaying: false, currentTime: 0, duration: 0 })
+      unloadAudio()
+      set({ current: null, isPlaying: false, loading: false, currentTime: 0, duration: 0 })
     }
     const nextQueue = queue.filter((s) => s.id !== songId)
     set({ queue: nextQueue, baseQueue: baseQueue.filter((s) => s.id !== songId), index: Math.max(0, Math.min(index, nextQueue.length - 1)) })
@@ -441,8 +534,10 @@ audio.addEventListener('loadedmetadata', syncDuration)
 audio.addEventListener('durationchange', syncDuration)
 audio.addEventListener('play', () => usePlayer.setState({ isPlaying: true, error: null, loading: false }))
 audio.addEventListener('playing', () => {
-  // Start counting listened time only when audio is really playing.
+  // Start counting listened time at playback start; startPlayback() sets this before play()
+  // is called, so a track skipped before its first 'playing' event still records the time it played.
   if (playStartedAt === 0) playStartedAt = Date.now()
+  consecutiveFailures = 0
   usePlayer.setState({ loading: false, isPlaying: true })
 })
 audio.addEventListener('waiting', () => usePlayer.setState({ loading: true }))
@@ -470,8 +565,19 @@ audio.addEventListener('ended', () => {
   st.next(true)
 })
 audio.addEventListener('error', () => {
-  if (!audio.src || audio.src === 'about:blank') return
-  const st = usePlayer.getState()
-  const name = st.current?.title || 'This track'
-  usePlayer.setState({ isPlaying: false, loading: false, error: `“${name}” could not be played. The file may be missing or in an unsupported format.` })
+  handleTrackError()
 })
+
+/** Stops audio immediately when the window is closing so sound never continues after quit. */
+export function stopPlaybackForShutdown(): void {
+  loadToken++
+  clearRestoreMetaHandler()
+  try {
+    audio.pause()
+    audio.removeAttribute('src')
+    audio.load()
+    preloader.removeAttribute('src')
+  } catch {}
+  if (resumeTimer) clearTimeout(resumeTimer)
+  if (volumeTimer) clearTimeout(volumeTimer)
+}

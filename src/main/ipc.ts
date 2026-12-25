@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Db } from './db'
 import type { SettingStore } from './settings'
-import type { LibraryManager } from './library'
+import type { LibraryManager, ScanProgress } from './library'
 import type { HistoryManager } from './history'
 import type { AuthManager } from './auth'
 import type { PlatformManager } from './platforms'
@@ -44,6 +44,7 @@ export interface IpcContext {
   refreshIntegration: () => void
   checkUpdates: () => Promise<UpdateStatus>
   getUpdateStatus: () => UpdateStatus | null
+  emitScanProgress: (progress: ScanProgress) => void
 }
 
 let lastMiniState: MiniPlayerState | null = null
@@ -106,7 +107,13 @@ export function registerIpc(ctx: IpcContext): void {
   ipcMain.handle('settings:get', () => ctx.settings.current)
   ipcMain.handle('settings:update', (_event, patch: Partial<AppSettings>) => {
     const before = ctx.settings.current
-    const updated = ctx.settings.update(patch || {})
+    let updated: AppSettings
+    try {
+      updated = ctx.settings.update(patch || {})
+    } catch (err) {
+      console.error('[settings] update failed', err)
+      return before
+    }
     if (JSON.stringify(before.libraryFolders) !== JSON.stringify(updated.libraryFolders)) {
       ctx.library.watchFolders(updated.autoScanFolders ? updated.libraryFolders : [])
     }
@@ -140,7 +147,12 @@ export function registerIpc(ctx: IpcContext): void {
     if (!files.length && !Array.isArray(paths)) return null
     files = files.filter((f) => typeof f === 'string' && isAudioFile(f))
     if (!files.length) return { added: 0, updated: 0, skipped: 0, errors: [] }
-    return ctx.library.importFiles(files)
+    try {
+      return await ctx.library.importFiles(files)
+    } catch (err) {
+      console.error('[library] import failed', err)
+      return { added: 0, updated: 0, skipped: files.length, errors: ['Import failed. See the log for details.'] }
+    }
   })
 
   ipcMain.handle('library:import-folder', async (event, folder?: string) => {
@@ -150,7 +162,12 @@ export function registerIpc(ctx: IpcContext): void {
       if (res.canceled || !res.filePaths[0]) return null
       dir = res.filePaths[0]
     }
-    return ctx.library.importFolder(dir)
+    try {
+      return await ctx.library.importFolder(dir)
+    } catch (err) {
+      console.error('[library] folder import failed', err)
+      return { added: 0, updated: 0, skipped: 0, errors: ['Folder could not be imported. Check that it exists and can be read.'] }
+    }
   })
 
   ipcMain.handle('library:add-folder', async (event, folder?: string) => {
@@ -160,7 +177,18 @@ export function registerIpc(ctx: IpcContext): void {
       if (res.canceled || !res.filePaths[0]) return null
       dir = res.filePaths[0]
     }
-    const result = await ctx.library.importFolder(dir)
+    if (!existsSync(dir)) return { folder: dir, result: { added: 0, updated: 0, skipped: 0, errors: [`Folder not found: ${dir}`] } }
+    let result: { added: number; updated: number; skipped: number; errors: string[] } = { added: 0, updated: 0, skipped: 0, errors: [] }
+    try {
+      if (ctx.library.isScanning()) {
+        result = await ctx.library.importFolder(dir)
+      } else {
+        result = await ctx.library.scanFolder(dir, { onProgress: ctx.emitScanProgress }).promise
+      }
+    } catch (err) {
+      console.error('[library] add folder scan failed', err)
+      result = { added: 0, updated: 0, skipped: 0, errors: ['Folder could not be scanned. Check that it exists and can be read.'] }
+    }
     const folders = ctx.settings.current.libraryFolders
     if (!folders.includes(dir)) {
       const updated = ctx.settings.update({ libraryFolders: [...folders, dir] })
@@ -174,21 +202,23 @@ export function registerIpc(ctx: IpcContext): void {
     ctx.library.watchFolders(updated.autoScanFolders ? updated.libraryFolders : [])
   })
 
+  // Scans run in the background; progress is sent on 'library:scan-progress'.
+  // A second call while a scan is running returns at once instead of starting another scan.
   ipcMain.handle('library:scan-folders', async () => {
-    const combined = { added: 0, updated: 0, skipped: 0, errors: [] as string[] }
-    for (const folder of ctx.settings.current.libraryFolders) {
-      if (!existsSync(folder)) {
-        combined.errors.push(`Folder not found: ${folder}`)
-        continue
-      }
-      const r = await ctx.library.importFolder(folder)
-      combined.added += r.added
-      combined.updated += r.updated
-      combined.skipped += r.skipped
-      combined.errors.push(...r.errors)
+    if (ctx.library.isScanning()) return { added: 0, updated: 0, skipped: 0, errors: [] }
+    try {
+      return await ctx.library.scanFolders(ctx.settings.current.libraryFolders, { onProgress: ctx.emitScanProgress })
+    } catch (err) {
+      console.error('[library] scan failed', err)
+      return { added: 0, updated: 0, skipped: 0, errors: ['The library scan could not be completed.'] }
     }
-    return combined
   })
+
+  ipcMain.handle('library:cancel-scan', () => {
+    ctx.library.cancelScan()
+  })
+
+  ipcMain.handle('library:is-scanning', () => ctx.library.isScanning())
 
   ipcMain.handle('library:remove-song', (_event, id: number, deleteFile: boolean) => ctx.library.removeSong(id, !!deleteFile))
   ipcMain.handle('library:update-song', (_event, id: number, patch: SongPatch) => ctx.library.updateSong(id, patch || {}))
@@ -232,7 +262,12 @@ export function registerIpc(ctx: IpcContext): void {
 
   ipcMain.handle('history:list', (_event, limit?: number) => ctx.history.list(limit || 300))
   ipcMain.handle('history:record', (_event, songId: number, durationPlayed: number) => {
-    ctx.history.record(songId, Number(durationPlayed) || 0)
+    try {
+      ctx.history.record(songId, Number(durationPlayed) || 0)
+    } catch (err) {
+      console.error('[history] could not record listen', err)
+      return
+    }
     ctx.sync.scheduleSync()
     sendToMain('library:changed')
   })
@@ -261,7 +296,13 @@ export function registerIpc(ctx: IpcContext): void {
     if (!song) return null
     if (song.lyrics && !force) return song
     if (song.source !== 'local') return null
-    const found = await lookupLyrics(song)
+    let found
+    try {
+      found = await lookupLyrics(song)
+    } catch (err) {
+      console.warn('[lyrics] lookup failed', (err as Error).message)
+      return null
+    }
     if (!found) return null
     const updated = ctx.library.updateSong(songId, { lyrics: found.lyrics, lyricsSynced: found.synced })
     if (updated) ctx.sync.scheduleSync()
@@ -372,6 +413,7 @@ export function registerIpc(ctx: IpcContext): void {
     if (cmd && cmd.type === 'open-main') {
       const main = ctx.getMainWindow()
       if (main) {
+        if (main.isMinimized()) main.restore()
         main.show()
         main.focus()
       }

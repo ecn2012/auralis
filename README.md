@@ -103,7 +103,7 @@ More: [docs/BUILD.md](docs/BUILD.md) · [docs/DEVELOPMENT.md](docs/DEVELOPMENT.m
 
 ## Testing
 
-- `npm test` — 35 Vitest unit tests covering URL detection, LRC parsing, equaliser helpers, validation, sync merging and the sync server API.
+- `npm test` — 74 Vitest unit tests in 12 files covering URL detection, LRC parsing, equaliser helpers, validation, sync merging, the sync server API, listening history helpers, lyrics lookup, update checks, database reliability, settings persistence, library scanning and a read-only check of a real 1.1.0 database copy.
 - `npm run smoke` — drives the built Electron app with real WAV files and a private sync server: import, tags, playlists, playback (play, seek, pause, volume, next), history, lyrics, settings, account lifecycle (register, login, logout, password change, sessions, recovery reset), Spotify public resolve, a real HTTP download, protected-link rejection and cloud sync. Result on this release: **38 passed, 0 failed**.
 - `npm run typecheck`, `npm run lint`.
 

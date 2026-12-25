@@ -259,6 +259,17 @@ export interface ImportResult {
   errors: string[]
 }
 
+export interface LibraryScanProgress {
+  phase: 'discovering' | 'importing' | 'done'
+  folder: string
+  found: number
+  processed: number
+  added: number
+  updated: number
+  skipped: number
+  errors: number
+}
+
 export interface MiniPlayerState {
   song: Song | null
   isPlaying: boolean

@@ -8,7 +8,7 @@ Everything listed here is implemented in the app. Where a feature depends on an 
 - Reads title, artist, album, album artist, genre, year, track/disc number, duration, bitrate, sample rate and embedded cover art (PNG/JPEG/WebP/GIF/BMP) with `music-metadata`. Embedded lyrics are imported too.
 - Files without tags fall back to the file name and "Unknown Artist/Album".
 - Duplicate files (same normalised path) are skipped, re-importing a moved or edited file updates it.
-- Watched folders: unchanged files are skipped on re-scan using size and modification time.
+- Watched folders: a re-scan skips files that have the same size and modification time as the last import. A background scan shows progress and can be cancelled from Local Music. A deleted file is marked as missing, not removed, and songs in a folder that was not scanned (for example an unplugged drive) stay untouched.
 - Edit metadata and lyrics for any song; the original file on disk is never modified.
 - Remove songs from the library without deleting the file.
 - Views: All Songs, Albums, Artists, Playlists, Recently Played; filters for source (Everything / Local / Online), genre, length and favourites; sort by title, artist, album, added date, duration or year.
@@ -45,14 +45,14 @@ Everything listed here is implemented in the app. Where a feature depends on an 
 
 - Full Now Playing view with large artwork, visualiser, lyrics, favourite toggle, shuffle/repeat/seek and the queue.
 - Compact **mini player** window: always-on-top frameless strip that mirrors the main player (play/pause, previous/next, seek, favourite, open main window). It is controlled over IPC, so both windows stay in sync.
-- Minimise to tray: closing the main window hides it to the tray while music keeps playing (configurable in Settings → Startup & System).
+- Minimise to tray: closing or minimising the main window hides it to the tray while music keeps playing (configurable in Settings → Startup & System).
 - System-wide media keys: MediaPlayPause, MediaNextTrack, MediaPreviousTrack, MediaStop (toggle in Settings → Startup & System).
 
 ## Playlists, favourites, history & stats
 
 - Playlists: create, rename, describe, duplicate, delete, add/remove songs, reorder by drag, play/shuffle a playlist.
 - Favourites: toggle from any song row, the player bar or the Now Playing view.
-- Listening history: every track counted once it passes the listen threshold (2 s, a quarter of short tracks, max 10 s); history list with clear button and configurable retention.
+- Listening history: every track counted once it passes the listen threshold (2 s, a quarter of short tracks, max 10 s); history list with a clear button.
 - Statistics on the Profile page: total plays, listening time, top artists and top albums.
 - Discover page: built only from your own listening data (top artists, top albums, genres in your library, forgotten favourites, recently added) — no external tracking.
 

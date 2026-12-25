@@ -17,6 +17,16 @@ export function EqualizerPanel(): React.JSX.Element {
     if (settings) setBands(normalizeBands(settings.eqBands))
   }, [settings?.eqBands])
 
+  // Clear a pending slider commit on unmount so the timer cannot fire after the panel is gone.
+  useEffect(() => {
+    return () => {
+      if (commitTimer.current) {
+        clearTimeout(commitTimer.current)
+        commitTimer.current = null
+      }
+    }
+  }, [])
+
   const custom = settings?.customEqPresets || {}
   const allPresets = useMemo(() => ({ ...EQ_PRESETS, ...custom }), [custom])
   if (!settings) return <></>
@@ -26,6 +36,7 @@ export function EqualizerPanel(): React.JSX.Element {
     setBands(next)
     if (commitTimer.current) clearTimeout(commitTimer.current)
     commitTimer.current = setTimeout(() => {
+      commitTimer.current = null
       void update({ eqBands: next, eqPreset: preset })
     }, 60)
   }

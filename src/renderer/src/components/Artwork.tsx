@@ -26,6 +26,7 @@ export function Artwork({ src, alt = '', seed = 'auralis', className, iconClassN
           alt={alt}
           draggable={false}
           loading="lazy"
+          decoding="async"
           onError={() => setFailed(true)}
           className="h-full w-full object-cover"
         />

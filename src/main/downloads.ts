@@ -64,6 +64,7 @@ function uniquePath(dir: string, filename: string): string {
 export class DownloadManager {
   private controllers = new Map<number, AbortController>()
   private suppressAbort = new Set<number>()
+  private shuttingDown = false
 
   constructor(
     private db: Db,
@@ -116,7 +117,7 @@ export class DownloadManager {
     const destination = uniquePath(dir, filename)
     const { lastId } = this.db.run(
       `INSERT INTO downloads (url, filename, destination, platform, title, status, created_at) VALUES (?,?,?,?,?, 'queued', ?)`,
-      [url, basename(destination), destination, detection.platform === 'direct' ? 'direct' : 'direct', opts.title || basename(destination).replace(/\.[a-z0-9]+$/i, ''), Date.now()]
+      [url, basename(destination), destination, 'direct', opts.title || basename(destination).replace(/\.[a-z0-9]+$/i, ''), Date.now()]
     )
     this.emit()
     void this.run(lastId)
@@ -124,6 +125,7 @@ export class DownloadManager {
   }
 
   private async run(id: number): Promise<void> {
+    if (this.shuttingDown) return
     const row = this.get(id)
     if (!row) return
     if (row.status === 'completed' || row.status === 'cancelled') return
@@ -283,5 +285,23 @@ export class DownloadManager {
   clearCompleted(): void {
     this.db.run("DELETE FROM downloads WHERE status IN ('completed', 'cancelled')")
     this.emit()
+  }
+
+  /**
+   * Stops all active downloads during application shutdown. Files stay on disk and rows
+   * become 'paused' so they can be resumed on the next launch.
+   */
+  shutdown(): void {
+    this.shuttingDown = true
+    for (const [id, controller] of this.controllers) {
+      this.suppressAbort.add(id)
+      try {
+        controller.abort()
+      } catch {}
+    }
+    this.controllers.clear()
+    try {
+      this.db.run("UPDATE downloads SET status = 'paused' WHERE status IN ('downloading', 'queued')")
+    } catch {}
   }
 }

@@ -10,7 +10,7 @@ Auralis is built for **Windows 10 and Windows 11 (x64)**.
 4. The installer creates a Desktop shortcut, a Start Menu entry and an uninstaller (**Settings → Apps → Installed apps → Auralis**).
 5. Launch **Auralis** from the Start Menu or Desktop.
 
-Uninstalling does not delete your library database, playlists or covers. They live in `%APPDATA%\Auralis` and can be removed with **Settings → Data Management → Reset**.
+Uninstalling does not delete your library database, playlists or covers. They live in `%APPDATA%\Auralis`. **Settings → Data Management → Reset preferences** only resets your preferences; to remove all data as well, delete `%APPDATA%\Auralis`.
 
 ## Option 2 — Portable build
 

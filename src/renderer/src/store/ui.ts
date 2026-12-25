@@ -34,6 +34,9 @@ interface UIState {
   navigate(route: string): void
   setRouteFromHash(): void
 
+  scanProgress: { folder: string; phase: 'discovering' | 'importing' | 'done'; found: number; processed: number } | null
+  setScanProgress(progress: { folder: string; phase: 'discovering' | 'importing' | 'done'; found: number; processed: number } | null): void
+
   toasts: Toast[]
   toast(message: string, kind?: Toast['kind']): void
   dismissToast(id: number): void
@@ -84,6 +87,11 @@ export const useUI = create<UIState>()((set, get) => ({
   },
   setRouteFromHash() {
     set({ route: routeFromHash() })
+  },
+
+  scanProgress: null,
+  setScanProgress(progress) {
+    set({ scanProgress: progress })
   },
 
   toasts: [],

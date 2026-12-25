@@ -9,6 +9,7 @@ import type {
   ExternalTrack,
   HistoryEntry,
   ImportResult,
+  LibraryScanProgress,
   ListeningStats,
   MiniPlayerState,
   PlayerCommand,
@@ -46,6 +47,9 @@ export interface AuralisApi {
     addFolder(folder?: string): Promise<{ folder: string; result: ImportResult } | null>
     removeFolder(folder: string): Promise<void>
     scanFolders(): Promise<ImportResult>
+    cancelScan(): Promise<void>
+    isScanning(): Promise<boolean>
+    onScanProgress(cb: (progress: LibraryScanProgress) => void): () => void
     removeSong(id: number, deleteFile: boolean): Promise<{ ok: boolean; error?: string }>
     updateSong(id: number, patch: SongPatch): Promise<Song | null>
     setFavorite(id: number, favorite: boolean): Promise<void>

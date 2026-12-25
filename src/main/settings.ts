@@ -5,6 +5,11 @@ import { EQ_PRESETS, normalizeBands } from '../shared/eq'
 
 const SETTINGS_KEY = 'app'
 
+const THEMES: AppSettings['theme'][] = ['midnight', 'violet', 'ocean', 'ember']
+const REDUCED_MOTION: AppSettings['reducedMotion'][] = ['system', 'on', 'off']
+const VISUALIZER_STYLES: AppSettings['visualizerStyle'][] = ['bars', 'wave', 'circular', 'spectrum']
+const HEX_COLOR = /^#[0-9a-f]{6}$/i
+
 export function defaultSettings(userDataDir: string): AppSettings {
   return {
     theme: 'midnight',
@@ -41,19 +46,69 @@ export function defaultSettings(userDataDir: string): AppSettings {
   }
 }
 
+/**
+ * Returns a valid AppSettings object. Missing or invalid values fall back to defaults,
+ * so a corrupted or hand-edited settings row can never break the app.
+ */
+export function sanitizeSettings(input: unknown, userDataDir: string): AppSettings {
+  const defaults = defaultSettings(userDataDir)
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) return defaults
+  const raw = input as Record<string, unknown>
+  const merged = { ...defaults, ...raw } as AppSettings
+
+  if (!THEMES.includes(merged.theme)) merged.theme = defaults.theme
+  if (typeof merged.accent !== 'string' || !HEX_COLOR.test(merged.accent)) merged.accent = defaults.accent
+  const boolKeys: Array<keyof AppSettings> = [
+    'animations', 'eqEnabled', 'gapless', 'showVisualizer', 'autoFetchLyrics', 'autoCheckUpdates',
+    'minimizeToTray', 'closeToTray', 'startMinimized', 'launchOnStartup', 'miniAlwaysOnTop',
+    'resumePlayback', 'globalShortcuts', 'syncEnabled', 'autoScanFolders', 'autoScanOnStartup'
+  ]
+  for (const key of boolKeys) {
+    if (typeof merged[key] !== 'boolean') (merged as unknown as Record<string, unknown>)[key] = defaults[key]
+  }
+  if (!REDUCED_MOTION.includes(merged.reducedMotion)) merged.reducedMotion = defaults.reducedMotion
+  if (!VISUALIZER_STYLES.includes(merged.visualizerStyle)) merged.visualizerStyle = defaults.visualizerStyle
+
+  merged.eqBands = normalizeBands(merged.eqBands)
+  if (!Array.isArray(merged.libraryFolders)) merged.libraryFolders = []
+  else merged.libraryFolders = merged.libraryFolders.filter((f): f is string => typeof f === 'string' && f.length > 0)
+  if (typeof merged.customEqPresets !== 'object' || merged.customEqPresets === null || Array.isArray(merged.customEqPresets)) {
+    merged.customEqPresets = {}
+  } else {
+    const clean: Record<string, number[]> = {}
+    for (const [name, bands] of Object.entries(merged.customEqPresets)) {
+      if (Array.isArray(bands)) clean[name] = normalizeBands(bands)
+    }
+    merged.customEqPresets = clean
+  }
+  if (typeof merged.eqPreset !== 'string' || !merged.eqPreset) merged.eqPreset = defaults.eqPreset
+  if (typeof merged.downloadDir !== 'string' || !merged.downloadDir) merged.downloadDir = defaults.downloadDir
+  if (typeof merged.syncServerUrl !== 'string' || !merged.syncServerUrl) merged.syncServerUrl = defaults.syncServerUrl
+
+  const volume = Number(merged.volume)
+  merged.volume = Number.isFinite(volume) ? Math.max(0, Math.min(1, volume)) : defaults.volume
+  merged.lastTrackId = typeof merged.lastTrackId === 'number' && Number.isFinite(merged.lastTrackId) ? merged.lastTrackId : null
+  merged.lastPosition = Number.isFinite(Number(merged.lastPosition)) ? Math.max(0, Number(merged.lastPosition)) : 0
+  merged.activeProfileId = typeof merged.activeProfileId === 'number' && Number.isFinite(merged.activeProfileId) ? merged.activeProfileId : null
+  merged.crossfade = Number.isFinite(Number(merged.crossfade)) ? Math.max(0, Number(merged.crossfade)) : 0
+
+  return merged
+}
+
 export function loadSettings(db: Db, userDataDir: string): AppSettings {
   const defaults = defaultSettings(userDataDir)
-  const row = db.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', [SETTINGS_KEY])
+  let row: { value: string } | undefined
+  try {
+    row = db.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', [SETTINGS_KEY])
+  } catch (err) {
+    console.error('[settings] could not read settings', err)
+    return defaults
+  }
   if (!row) return defaults
   try {
-    const parsed = JSON.parse(row.value) as Partial<AppSettings>
-    const merged = { ...defaults, ...parsed }
-    merged.eqBands = normalizeBands(merged.eqBands)
-    if (!Array.isArray(merged.libraryFolders)) merged.libraryFolders = []
-    if (typeof merged.customEqPresets !== 'object' || merged.customEqPresets === null) merged.customEqPresets = {}
-    merged.volume = Math.max(0, Math.min(1, Number(merged.volume) || 0))
-    return merged
+    return sanitizeSettings(JSON.parse(row.value), userDataDir)
   } catch {
+    console.warn('[settings] stored settings are not valid JSON, using defaults')
     return defaults
   }
 }
@@ -65,6 +120,49 @@ export function saveSettings(db: Db, settings: AppSettings): void {
   ])
 }
 
+/**
+ * Merge patch into current, then validate the result.
+ * A value that is invalid in the patch (wrong type, unknown theme, out-of-range number)
+ * keeps the previous good value instead of resetting to the default.
+ */
+export function mergeAndSanitize(current: AppSettings, patch: Partial<AppSettings>, userDataDir: string): AppSettings {
+  const candidate: Record<string, unknown> = { ...current }
+  const validTypes: Partial<Record<keyof AppSettings, 'string' | 'boolean' | 'number' | 'object'>> = {
+    theme: 'string', accent: 'string', animations: 'boolean', reducedMotion: 'string', crossfade: 'number',
+    gapless: 'boolean', volume: 'number', eqEnabled: 'boolean', eqBands: 'object', eqPreset: 'string',
+    customEqPresets: 'object', libraryFolders: 'object', autoScanFolders: 'boolean', autoScanOnStartup: 'boolean',
+    downloadDir: 'string', minimizeToTray: 'boolean', closeToTray: 'boolean', startMinimized: 'boolean',
+    launchOnStartup: 'boolean', miniAlwaysOnTop: 'boolean', resumePlayback: 'boolean', lastTrackId: 'number',
+    lastPosition: 'number', globalShortcuts: 'boolean', syncEnabled: 'boolean', syncServerUrl: 'string',
+    showVisualizer: 'boolean', visualizerStyle: 'string', autoFetchLyrics: 'boolean', autoCheckUpdates: 'boolean',
+    activeProfileId: 'number'
+  }
+  for (const [key, value] of Object.entries(patch || {})) {
+    const expected = validTypes[key as keyof AppSettings]
+    if (!expected) continue
+    if (value === null && (key === 'lastTrackId' || key === 'activeProfileId')) {
+      candidate[key] = null
+      continue
+    }
+    if (key === 'lastTrackId' || key === 'activeProfileId') {
+      candidate[key] = typeof value === 'number' && Number.isFinite(value) ? value : current[key as keyof AppSettings]
+      continue
+    }
+    if (typeof value !== expected) continue
+    if (expected === 'number' && !Number.isFinite(value as number)) continue
+    candidate[key] = value
+  }
+  const sanitized = sanitizeSettings(candidate, userDataDir)
+  // Domain values that validate to a default but were invalid in the patch: keep the previous value.
+  const patchObj = (patch || {}) as Record<string, unknown>
+  if (patchObj.theme !== undefined && !THEMES.includes(patchObj.theme as AppSettings['theme'])) sanitized.theme = current.theme
+  if (patchObj.accent !== undefined && (typeof patchObj.accent !== 'string' || !HEX_COLOR.test(patchObj.accent))) sanitized.accent = current.accent
+  if (patchObj.reducedMotion !== undefined && !REDUCED_MOTION.includes(patchObj.reducedMotion as AppSettings['reducedMotion'])) sanitized.reducedMotion = current.reducedMotion
+  if (patchObj.visualizerStyle !== undefined && !VISUALIZER_STYLES.includes(patchObj.visualizerStyle as AppSettings['visualizerStyle'])) sanitized.visualizerStyle = current.visualizerStyle
+  if (patchObj.volume !== undefined && (typeof patchObj.volume !== 'number' || !Number.isFinite(patchObj.volume))) sanitized.volume = current.volume
+  return sanitized
+}
+
 export class SettingStore {
   current: AppSettings
   constructor(
@@ -74,10 +172,9 @@ export class SettingStore {
     this.current = loadSettings(db, userDataDir)
   }
 
+  /** Merges and validates the patch, so an invalid value never corrupts stored settings. */
   update(patch: Partial<AppSettings>): AppSettings {
-    this.current = { ...this.current, ...patch }
-    this.current.eqBands = normalizeBands(this.current.eqBands)
-    this.current.volume = Math.max(0, Math.min(1, Number(this.current.volume) || 0))
+    this.current = mergeAndSanitize(this.current, patch, this.userDataDir)
     saveSettings(this.db, this.current)
     this.db.run('INSERT INTO sync_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [
       'settings.updatedAt',

@@ -15,7 +15,7 @@ npm run lint        # ESLint flat config
 npm test
 ```
 
-`tests/` contains 35 tests in 5 files:
+`tests/` contains 74 tests in 12 files:
 
 | File | Covers |
 | --- | --- |
@@ -24,6 +24,13 @@ npm test
 | `tests/eq-validation.test.ts` | Equaliser presets and clamping, username/email/password validation, http(s) URL check |
 | `tests/sync.test.ts` | Song sync keys and snapshot merging: playlists LWW, tombstones, favourites, history union, settings, metadata overrides |
 | `tests/sync-server.test.ts` | The bundled sync server on an ephemeral port: health, register (weak password, duplicate), login (bad password), authenticated snapshot GET/PUT, 401 without token |
+| `tests/history.test.ts` | Listen threshold and played-time helpers |
+| `tests/lyrics.test.ts` | Lyrics lookup helpers |
+| `tests/update.test.ts` | Version comparison and release parsing for the update checker |
+| `tests/database.test.ts` | New database creation, reopening a 1.1.0 database, adding a missing column with a backup, corrupt file backup, transaction rollback, history record consistency |
+| `tests/settings.test.ts` | Defaults, save and reload, replacement of invalid stored values, corrupted JSON, validation of updates |
+| `tests/library.test.ts` | Recursive scan with generated WAV files, unchanged-file skip, changed-size re-import, corrupted file fallback, missing file flagging (no removal, no flag for unscanned folders), re-appearance, cancel, transactional playlist order |
+| `tests/phase1.test.ts` | Media path allow-list, empty folder scan, no parallel scan, read-only check of a copy of a real 1.1.0 database |
 
 Run a single file with `npx vitest run tests/sync.test.ts`.
 

@@ -275,6 +275,19 @@ export default function App(): React.JSX.Element {
     }
   }, [isMini])
 
+  // ---------- Library scan progress (background scans started from Local Music or at startup) ----------
+  useEffect(() => {
+    if (isMini) return
+    const off = window.auralis.library.onScanProgress((progress) => {
+      if (progress.phase === 'done') {
+        useUI.getState().setScanProgress(null)
+      } else {
+        useUI.getState().setScanProgress({ folder: progress.folder, phase: progress.phase, found: progress.found, processed: progress.processed })
+      }
+    })
+    return off
+  }, [isMini])
+
   // ---------- Sleep timer tick ----------
   useEffect(() => {
     if (isMini) return
@@ -296,6 +309,14 @@ export default function App(): React.JSX.Element {
       })
     } catch {}
     return () => {
+      // Remove the handlers as well as the metadata so no stale handler outlives the window.
+      try {
+        ms.setActionHandler('play', null)
+        ms.setActionHandler('pause', null)
+        ms.setActionHandler('previoustrack', null)
+        ms.setActionHandler('nexttrack', null)
+        ms.setActionHandler('seekto', null)
+      } catch {}
       try {
         ms.metadata = null
       } catch {}
