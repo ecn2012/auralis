@@ -15,6 +15,7 @@ export function HomePage(): React.JSX.Element {
   const songs = useLibrary((s) => s.songs)
   const playlists = useLibrary((s) => s.playlists)
   const isPlaying = usePlayer((s) => s.isPlaying)
+  const nowPlayingOpen = useUI((s) => s.nowPlayingOpen)
   const navigate = useUI((s) => s.navigate)
   const toast = useUI((s) => s.toast)
 
@@ -61,7 +62,7 @@ export function HomePage(): React.JSX.Element {
             <h1 className="font-display text-[38px] font-semibold leading-[1.08] tracking-tight text-white">
               Feel every <span className="text-gradient">frequency.</span>
             </h1>
-            <p className="mt-3 max-w-md text-sm leading-relaxed text-white/50">
+            <p className="mt-3 max-w-md text-sm leading-relaxed text-white/65">
               {songs.length > 0
                 ? `${pluralize(songs.length, 'track')} across ${pluralize(albums.length, 'album')} and ${pluralize(artists.length, 'artist')}. ${formatLongDuration(totalSeconds)} of music, ready when you are.`
                 : 'Your library is a blank canvas. Import your music files or folders — Auralis reads the tags and artwork for you.'}
@@ -94,13 +95,14 @@ export function HomePage(): React.JSX.Element {
           <div className="hidden w-full max-w-[420px] shrink-0 lg:block">
             <div className="glass relative overflow-hidden rounded-3xl p-4">
               <div className="mb-1 flex items-center justify-between px-1">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-white/40">Live visualiser</p>
-                <span className="flex items-center gap-1.5 text-[11px] text-white/40">
-                  <span className={`h-1.5 w-1.5 rounded-full ${isPlaying ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]' : 'bg-white/25'}`} />
-                  {isPlaying ? 'Reacting to audio' : 'Idle'}
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-white/65">Live visualiser</p>
+                <span className="flex items-center gap-1.5 text-[11px] text-white/65">
+                  <span className={`h-1.5 w-1.5 rounded-full ${isPlaying && !nowPlayingOpen ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]' : 'bg-white/40'}`} />
+                  {isPlaying && !nowPlayingOpen ? 'Reacting to audio' : 'Idle'}
                 </span>
               </div>
-              <Visualizer style="spectrum" active={isPlaying} height={124} />
+              {/* Paused while the full Now Playing view is open so only one canvas draws at a time. */}
+              <Visualizer style="spectrum" active={isPlaying && !nowPlayingOpen} height={124} />
             </div>
           </div>
         </div>
@@ -175,7 +177,7 @@ export function HomePage(): React.JSX.Element {
             <CardRow>
               <button
                 onClick={() => useUI.getState().openPlaylistForm({ mode: 'create' })}
-                className="group flex w-[168px] shrink-0 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-white/15 bg-white/[0.02] py-10 text-white/40 transition-all duration-300 hover:border-[color:var(--accent)]/60 hover:bg-[color:var(--accent-soft)] hover:text-white"
+                className="group flex w-[168px] shrink-0 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-white/15 bg-white/[0.02] py-10 text-white/65 transition-all duration-300 hover:border-[color:var(--accent)]/60 hover:bg-[color:var(--accent-soft)] hover:text-white"
               >
                 <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white/[0.06] transition-transform duration-300 group-hover:scale-110">
                   <Plus className="h-5 w-5" />
@@ -208,13 +210,13 @@ export function HomePage(): React.JSX.Element {
                 </span>
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-semibold text-white">{item.label}</span>
-                  <span className="block truncate text-xs text-white/40">{item.sub}</span>
+                  <span className="block truncate text-xs text-white/65">{item.sub}</span>
                 </span>
               </motion.button>
             ))}
           </div>
           {artists.length > 0 && (
-            <p className="mt-6 flex items-center gap-2 text-xs text-white/30">
+            <p className="mt-6 flex items-center gap-2 text-xs text-white/60">
               <Users className="h-3.5 w-3.5" /> Auralis reads tags and embedded artwork from your files. Nothing is uploaded automatically.
             </p>
           )}

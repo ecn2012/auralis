@@ -16,7 +16,7 @@ import {
   unlinkSync,
   writeFileSync
 } from 'node:fs'
-import { basename, dirname, extname, join, resolve } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
 import { SCHEMA_VERSION, type Db } from './db'
 import { saveSettings, type SettingStore } from './settings'
 import type { AppSettings } from '../shared/types'
@@ -54,6 +54,56 @@ import {
   type RestoreProgress,
   type RestoreResult
 } from '../shared/backup'
+
+export interface ProtectedRestoreRoots {
+  windows?: string
+  programFiles?: string
+  programFilesX86?: string
+  programData?: string
+  appData?: string
+  localAppData?: string
+}
+
+/**
+ * True when a restored music file would be written into an operating-system location,
+ * or the path is relative. Restores only ever write audio files, but a crafted backup
+ * must not be able to place one in Startup or a system folder.
+ */
+export function isProtectedRestorePath(target: string, roots: ProtectedRestoreRoots = {}): boolean {
+  if (typeof target !== 'string' || !target.trim() || !isAbsolute(target)) return true
+  const env = process.env
+  const windows = roots.windows ?? env.SystemRoot ?? env.windir ?? 'C:\\Windows'
+  const programFiles = roots.programFiles ?? env.ProgramFiles ?? 'C:\\Program Files'
+  const programFilesX86 = roots.programFilesX86 ?? env['ProgramFiles(x86)'] ?? ''
+  const programData = roots.programData ?? env.ProgramData ?? 'C:\\ProgramData'
+  const appData = roots.appData ?? env.APPDATA ?? ''
+  const localAppData = roots.localAppData ?? env.LOCALAPPDATA ?? ''
+  const blocked = [
+    windows,
+    programFiles,
+    programFilesX86,
+    programData,
+    appData && join(appData, 'Microsoft', 'Windows'),
+    localAppData && join(localAppData, 'Microsoft', 'Windows'),
+    programData && join(programData, 'Microsoft', 'Windows'),
+    appData && join(appData, 'Microsoft', 'Windows', 'Start Menu'),
+    localAppData && join(localAppData, 'Microsoft', 'Windows', 'Start Menu')
+  ]
+    .filter((root): root is string => !!root && isAbsolute(root))
+    .map((root) => normalizeForCompare(root))
+  const normalized = normalizeForCompare(target)
+  return blocked.some((root) => normalized === root || normalized.startsWith(root.endsWith('\\') || root.endsWith('/') ? root : root + sepFor(normalized)))
+}
+
+function sepFor(path: string): string {
+  return path.includes('/') && !path.includes('\\') ? '/' : '\\'
+}
+
+function normalizeForCompare(path: string): string {
+  let out = resolve(path).replace(/[\\/]+$/, '')
+  if (process.platform === 'win32' || /^[a-zA-Z]:[\\/]/.test(out)) out = out.toLowerCase()
+  return out
+}
 
 interface SongRow {
   id: number
@@ -1073,6 +1123,10 @@ export class BackupManager {
       const song = backupSongs.get(mf.songKey)
       const targetPath = song && song.source === 'local' && mf.originalPath === song.path ? song.path : ''
       if (!targetPath || !isAudioFile(targetPath)) continue
+      if (isProtectedRestorePath(targetPath)) {
+        warnings.push(`A music file in this backup targets a protected system location and was not restored: ${basename(targetPath)}`)
+        continue
+      }
       const source = join(sidecarDir, mf.file)
       if (!existsSync(source) || existsSync(targetPath)) continue
       try {

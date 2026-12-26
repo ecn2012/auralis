@@ -46,7 +46,7 @@ Everything listed here is implemented in the app. Where a feature depends on an 
 - Loaded from embedded tags or from a `.lrc` file next to the audio file, or saved per song in the database (with "Synced" flag).
 - Plain lyrics can be converted automatically to timed lines (LRC) when the duration is known.
 - The Now Playing view highlights the current line and scrolls with playback.
-- Re-time a lyric line: click the clock button on a line in Now Playing to give it the current playback position as its timestamp. Timed lines stay sorted.
+- Re-time a lyric line: click the clock button on a line in Now Playing (or focus the line with `Tab` and press `Enter`) to seek to its timestamp. The clock button appears on hover or keyboard focus, and gives the line the current playback position. Timed lines stay sorted.
 - **Add timestamps** turns plain lyrics into simple LRC lines spread over the track duration. Plain lines without a timestamp are kept when you re-time one line.
 
 ## Now Playing & mini player
@@ -108,7 +108,7 @@ See [ACCOUNTS_AND_SYNC.md](ACCOUNTS_AND_SYNC.md). Local-first accounts: register
 - A backup contains: settings and preferences (including equaliser presets, shortcuts, library folders and saved queues), playlists with folders and order, favourites, listening history and play counts, lyrics (plain and synced), edited track metadata and cached artwork. The artwork references travel with the backup and the image files are stored inside it.
 - Each backup has a manifest with the format version (1), Auralis app version, library schema version, creation timestamp, included data categories, item counts and integrity information (SHA-256 of the payload plus its byte size). Each artwork file also has its own SHA-256. The full document is validated before any restore starts.
 - **Portability**: the format uses portable song keys (normalised path for local files, platform plus external id for online tracks) and file names for artwork. Backups from one Auralis 1.2.0 installation open on another. A backup from a newer format version or newer library schema is rejected with a clear message.
-- **Music files** are not included in ordinary backups. The **Include music files** switch (off by default) copies local audio files into a folder next to the backup. Each copied file is checked against its stored SHA-256 before it is shown as available or restored; a file that fails the check is reported and skipped. Files are restored only to the path of their own library track when the file is missing, and existing files are never overwritten.
+- **Music files** are not included in ordinary backups. The **Include music files** switch (off by default) copies local audio files into a folder next to the backup. Each copied file is checked against its stored SHA-256 before it is shown as available or restored; a file that fails the check is reported and skipped. Files are restored only to the path of their own library track when the file is missing. Existing files are never overwritten, and a music file that targets Windows, Program Files, Program Files (x86), ProgramData, `%LOCALAPPDATA%\Microsoft\Windows` or a Windows Startup folder is skipped with a warning.
 - **Restore**: pick a backup from the list or use **Restore from file…**. Choose **Merge** or **Replace** and review the preview first.
   - **Merge** combines the backup with current data: adds missing tracks and playlists, joins favourites (true wins), combines history without duplicates, fills missing lyrics/artwork, lets newer track details win, appends new tracks to matching playlists and keeps current settings. It never deletes current data.
   - **Replace** replaces settings, playlists, playlist folders, favourites, listening history, lyrics and track details with the backup. Library tracks that are not in the backup stay in the library. References such as the last track and saved queues are remapped to the restored items.
@@ -118,6 +118,18 @@ See [ACCOUNTS_AND_SYNC.md](ACCOUNTS_AND_SYNC.md). Local-first accounts: register
 - **Backup list and deletion**: every backup in the folder shows its date, size, app version, counts and validation status. Delete a backup with confirmation; its copied music folder is removed too.
 - **Not included**: local account passwords, connected platform tokens, cloud sync credentials and the database file itself. The backup format reserves a category for smart playlists; this version has no smart-playlist feature, so the category is empty.
 - **Cloud Sync**: Replace marks removed playlists as deleted so the deletion syncs to other devices. History and favourites are combined by sync, not deleted on the sync server, so older history entries or favourites from another device can come back after the next sync.
+
+## Accessibility
+
+- Every icon-only button has an accessible name (`aria-label` or visible label), including transport controls, window buttons, row actions, the mini player, toasts and dialog close buttons.
+- Form fields on Settings, Profile, Import Music, Discover, Downloads, Playlists, SongsView, the metadata editor and the playlist form have labels linked with `htmlFor`/`id` or an `aria-label`. Validation and error messages use an alert role.
+- Dialogs and overlays use `role="dialog"`, `aria-modal="true"` and a label. The shared Modal moves focus inside, keeps `Tab` / `Shift` + `Tab` within the dialog, closes on `Esc` and returns focus to the control that opened it. The search overlay, queue panel and context menu follow the same pattern; the context menu supports arrow keys, `Home`, `End` and `Enter`.
+- Toggles (theme, accent, equaliser, mute, shuffle, repeat, favourites, filters, visualiser, sidebar) expose their state with `aria-pressed`, `aria-checked` or `aria-current`.
+- Focus-visible rings are defined for buttons, links, tabs, menu items, sliders, selects, checkboxes, textareas and summary elements. Hover-revealed row actions also appear when keyboard focus enters the row.
+- Text contrast was raised across every screen (secondary text and placeholders now use at least 55–65% white on the dark glass background) and input and ghost-button borders are clearer.
+- Toasts live in a polite live region (`role="region"`, `aria-live="polite"`); errors use `role="alert"`.
+- Reduced motion follows Windows by default and can be set to Follow Windows, Always reduce or Never reduce in Settings → Appearance. The preference updates the document, disables Framer Motion transforms through `MotionConfig`, stops CSS animations and skeleton shimmer, turns off smooth lyric scrolling and pauses the looping glow and floating animations.
+- Timed lyric lines, album and playlist cards are keyboard-operable. Existing keyboard shortcuts are unchanged.
 
 ## Internationalisation
 

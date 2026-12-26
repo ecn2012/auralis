@@ -15,7 +15,7 @@ npm run lint        # ESLint flat config
 npm test
 ```
 
-`tests/` contains 184 tests in 20 files:
+`tests/` contains 187 tests in 20 files:
 
 | File | Covers |
 | --- | --- |
@@ -29,7 +29,9 @@ npm test
 | `tests/update.test.ts` | Version comparison and release parsing for the update checker |
 | `tests/database.test.ts` | New database creation, reopening a 1.1.0 database, adding a missing column with a backup, corrupt file backup, transaction rollback, history record consistency, opening a copy of a v2 library with Phase 4 data (no migration) |
 | `tests/settings.test.ts` | Defaults, save and reload, replacement of invalid stored values, corrupted JSON, validation of updates, Phase 4 keys (mute, remaining time, visualiser style, output device, shortcuts), Phase 5 backup folder and music-copy settings, old stored settings getting the new defaults |
-| `tests/backup.test.ts` | Full backup creation with manifest, categories, counts and integrity; manifest validation; integrity verification and corrupted archives; unsupported format/schema versions; replace and merge round trips with reference remapping; duplicate handling; missing music files; optional music-file backup (off by default), checksum checks in the list, preview and restore, path binding to the library track, and missing sidecar; backup list and deletion; invalid backup creation cleanup; recovery backup creation, verification failure and failure; transactional rollback, file cleanup and recovery restore; playlist tombstone revival on merge and replace; local profile preservation; legacy settings and migrated v1 database compatibility |
+| `tests/backup.test.ts` | Full backup creation with manifest, categories, counts and integrity; manifest validation; integrity verification and corrupted archives; unsupported format/schema versions; replace and merge round trips with reference remapping; duplicate handling; missing music files; optional music-file backup (off by default), checksum checks in the list, preview and restore, path binding to the library track, and missing sidecar; backup list and deletion; invalid backup creation cleanup; recovery backup creation, verification failure and failure; transactional rollback, file cleanup and recovery restore; playlist tombstone revival on merge and replace; local profile preservation; legacy settings and migrated v1 database compatibility; protected restore paths (Windows, Program Files, ProgramData, startup folders and relative paths) |
+| `tests/metadata.test.ts` | Library-only metadata edits, missing-metadata detection and listing, read-only duplicate detection |
+| `tests/playlists.test.ts` | Playlist folders, bulk add and remove, drag order, sorting keys, duplicate with folder and cover, track counts, and the single batched `listPlaylistsWithSongs` query matching `getPlaylist` |
 | `tests/library.test.ts` | Recursive scan with generated WAV files, unchanged-file skip, changed-size re-import, corrupted file fallback, missing file flagging (no removal, no flag for unscanned folders), re-appearance, cancel, transactional playlist order |
 | `tests/phase1.test.ts` | Media path allow-list, empty folder scan, no parallel scan, read-only check of a copy of a real 1.1.0 database |
 | `tests/crossfade.test.ts` | Crossfade options and safe defaults, duration shortening for short tracks, equal-power fade curves (no jumps), fade start timing for every allowed duration |
@@ -53,7 +55,7 @@ npm run smoke
 3. The harness in `src/main/harness.ts` runs through the app's real UI and IPC APIs.
 4. The script prints failures and exits non-zero if any check fails or the report is missing.
 
-### What the smoke test checks (82 checks)
+### What the smoke test checks (91 checks)
 
 - **Library**: import two generated WAV files, list songs, edit metadata, set a favourite.
 - **Playlists**: create, reorder, duplicate, rename, remove.
@@ -68,10 +70,11 @@ npm run smoke
 - **Database**: the database file exists on disk.
 - **Phase 4** (8 checks): new settings defaults, visualiser style and remaining time save and validate, shortcut sanitising (invalid and duplicate keys), the real `M` key handler mutes and saves the mute state, shortcuts do not fire inside a text input, an unknown output device is rejected and playback stays on the default, re-timing one lyric line saves it while other plain lines stay, and the new settings survive a reload.
 - **Phase 5** (10 checks): backup settings defaults (music copy off, folder set), backup creation with a valid versioned manifest and categories, backup list validation and details, merge preview counts before restoring, merge restore combining data while keeping extra items and current settings, replace preview, replace restore restoring backup data and keeping extra library tracks, corrupted backup rejection without changes, optional music-file backup copying files into its music folder, and backup list invalid flagging plus deletion of the backup and its music folder.
+- **Phase 6** (9 checks): play (waits for audio time to advance), pause and keyboard resume; previous, next and seek; volume and mute; visualiser and equaliser toggles; a missing music file stopping safely with a clear error; the reduced-motion preference updating the document; toast live regions; the shortcuts dialog trapping focus, being labelled and restoring focus when closed; and a sweep of ten pages confirming every visible enabled button and form field has an accessible name.
 
 A typical run takes about 15 seconds. Set `AURALIS_KEEP_SMOKE=1` to keep the temporary folder for inspection.
 
-The packaged build was checked the same way before release: `release/win-unpacked/Auralis.exe` was launched with `AURALIS_SMOKE`, a fresh `AURALIS_USER_DATA` folder and the bundled sync server, and reported **38 passed, 0 failed**. The Phase 2 development build reported **56 passed, 0 failed** (the same 38 checks plus 18 checks for crossfade, missing files, queue actions, shuffle/repeat and saved queues). The Phase 3 development build reported **64 passed, 0 failed** (the same 56 checks plus 8 checks for playlist folders, bulk remove, duplicate detection, missing-metadata detection and play counts). The Phase 4 development build reported **72 passed, 0 failed** in two runs in a row (the same 64 checks plus 8 checks for Phase 4 settings, shortcut handling, the output device fallback, lyric re-timing and reload). The Phase 5 development build reports **82 passed, 0 failed** in two runs in a row (the same 72 checks plus 10 checks for backup creation, validation, merge and replace restore, recovery backups, corrupted-backup rejection, optional music files and deletion).
+Earlier packaged builds were checked the same way before release: the Phase 1 packaged build reported **38 passed, 0 failed**. The Phase 2 development build reported **56 passed, 0 failed** (the same 38 checks plus 18 checks for crossfade, missing files, queue actions, shuffle/repeat and saved queues). The Phase 3 development build reported **64 passed, 0 failed** (the same 56 checks plus 8 checks for playlist folders, bulk remove, duplicate detection, missing-metadata detection and play counts). The Phase 4 development build reported **72 passed, 0 failed** in two runs in a row (the same 64 checks plus 8 checks for Phase 4 settings, shortcut handling, the output device fallback, lyric re-timing and reload). The Phase 5 development build reported **82 passed, 0 failed** in two runs in a row (the same 72 checks plus 10 checks for backup creation, validation, merge and replace restore, recovery backups, corrupted-backup rejection, optional music files and deletion). The Phase 6 development build reports **91 passed, 0 failed** in two runs in a row (the same 82 checks plus 9 Phase 6 checks for audio reliability, accessibility and reduced motion). The Phase 6 packaged build (`release/win-unpacked/Auralis.exe`, launched with `AURALIS_SMOKE`, a fresh `AURALIS_USER_DATA` folder and the bundled sync server) also reported **91 passed, 0 failed** in two runs in a row. The harness waits for the first track to advance (polling up to 4.5 s) instead of using a fixed delay, because cold packaged launches can start audio later.
 
 ### Screenshot capture
 
@@ -85,7 +88,7 @@ AURALIS_CAPTURE=docs/screenshots AURALIS_USER_DATA=/tmp/auralis-capture npx elec
 ## What is not covered by automated tests
 
 - The UI is verified visually through the captured screenshots, not by UI automation frameworks.
-- Native Windows folder and file pickers (used to choose a backup folder or restore from a backup file) were not clicked through automatically. Backup creation, listing, preview, restore, validation and deletion are covered through the IPC smoke checks and unit tests. The Backup & Restore settings page was not checked by eye in this phase.
+- Native Windows folder and file pickers (used to choose a backup folder or restore from a backup file) were not clicked through automatically. Backup creation, listing, preview, restore, validation and deletion are covered through the IPC smoke checks and unit tests. The Backup & Restore settings section was not inspected by eye; the captured screenshots cover the main pages, Now Playing, playlist detail and Settings → Appearance.
 - Real third-party OAuth flows (Spotify, Google, SoundCloud, Apple Music) need your developer credentials and a browser login, so they are not part of the automated smoke test. The public Spotify oEmbed fallback is tested.
 - Audio output through a physical sound device is not asserted; the playback checks verify that the audio element loads the file through the custom protocol and that playback time advances.
 - The installer and portable exe were produced by electron-builder and the unpacked packaged app (`win-unpacked/Auralis.exe`) passed the full smoke test. The NSIS install/uninstall wizard itself was not clicked through automatically.

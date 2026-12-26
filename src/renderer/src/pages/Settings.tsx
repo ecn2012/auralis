@@ -68,7 +68,7 @@ function Toggle({ checked, onChange, title, description }: { checked: boolean; o
     <div className="flex items-center justify-between gap-4 rounded-2xl border border-white/[0.06] bg-white/[0.025] px-4 py-3.5">
       <div className="min-w-0">
         <p className="text-[13.5px] font-medium text-white/90">{title}</p>
-        {description && <p className="mt-0.5 text-xs leading-relaxed text-white/40">{description}</p>}
+        {description && <p className="mt-0.5 text-xs leading-relaxed text-white/65">{description}</p>}
       </div>
       <button
         role="switch"
@@ -87,7 +87,7 @@ function Card({ title, description, children }: { title: string; description?: s
   return (
     <section className="glass mb-4 p-5">
       <h2 className="font-display text-[17px] font-semibold text-white">{title}</h2>
-      {description && <p className="mt-1 text-xs leading-relaxed text-white/40">{description}</p>}
+      {description && <p className="mt-1 text-xs leading-relaxed text-white/65">{description}</p>}
       <div className="mt-4">{children}</div>
     </section>
   )
@@ -112,6 +112,7 @@ function AppearanceSection(): React.JSX.Element {
           {THEMES.map((t) => (
             <button
               key={t.id}
+              aria-pressed={s.theme === t.id}
               onClick={() => void update({ theme: t.id })}
               className={cn('group overflow-hidden rounded-2xl border text-left transition-all duration-200', s.theme === t.id ? 'border-[color:var(--accent)] shadow-glow-sm' : 'border-white/10 hover:border-white/25')}
             >
@@ -136,6 +137,8 @@ function AppearanceSection(): React.JSX.Element {
           {ACCENTS.map((c) => (
             <button
               key={c}
+              aria-label={`Accent colour ${c}`}
+              aria-pressed={s.accent.toLowerCase() === c}
               onClick={() => void update({ accent: c })}
               className={cn('h-9 w-9 rounded-full transition-transform duration-150 hover:scale-110', s.accent.toLowerCase() === c ? 'ring-2 ring-white ring-offset-2 ring-offset-[#0b0720]' : '')}
               style={{ background: c, boxShadow: `0 0 16px ${c}66` }}
@@ -143,7 +146,7 @@ function AppearanceSection(): React.JSX.Element {
             />
           ))}
           <label className="ml-1 flex cursor-pointer items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-white/60 hover:border-white/20">
-            <input type="color" value={s.accent} onChange={(e) => void update({ accent: e.target.value })} className="h-6 w-6 cursor-pointer rounded border-0 bg-transparent p-0" />
+            <input type="color" aria-label="Custom accent colour" value={s.accent} onChange={(e) => void update({ accent: e.target.value })} className="h-6 w-6 cursor-pointer rounded border-0 bg-transparent p-0" />
             Custom {s.accent}
           </label>
         </div>
@@ -155,9 +158,9 @@ function AppearanceSection(): React.JSX.Element {
           <div className="flex items-center justify-between gap-4 rounded-2xl border border-white/[0.06] bg-white/[0.025] px-4 py-3.5">
             <div>
               <p className="text-[13.5px] font-medium text-white/90">Reduced motion</p>
-              <p className="mt-0.5 text-xs text-white/40">Follow Windows, force animations off, or allow them always.</p>
+              <p className="mt-0.5 text-xs text-white/65">Follow Windows, force animations off, or allow them always.</p>
             </div>
-            <select className="input !w-40 !py-2" value={s.reducedMotion} onChange={(e) => void update({ reducedMotion: e.target.value as AppSettings['reducedMotion'] })}>
+            <select className="input !w-40 !py-2" aria-label="Reduced motion" value={s.reducedMotion} onChange={(e) => void update({ reducedMotion: e.target.value as AppSettings['reducedMotion'] })}>
               <option value="system" className="bg-[#140f2c]">Follow Windows</option>
               <option value="on" className="bg-[#140f2c]">Always reduce</option>
               <option value="off" className="bg-[#140f2c]">Never reduce</option>
@@ -180,7 +183,7 @@ function PlaybackSection(): React.JSX.Element {
           <div className="flex items-center justify-between gap-4 rounded-2xl border border-white/[0.06] bg-white/[0.025] px-4 py-3.5">
             <div>
               <p className="text-[13.5px] font-medium text-white/90">Crossfade</p>
-              <p className="mt-0.5 text-xs text-white/40">Smoothly fades one track into the next near the end of the song. Off by default. Very short tracks are not faded.</p>
+              <p className="mt-0.5 text-xs text-white/65">Smoothly fades one track into the next near the end of the song. Off by default. Very short tracks are not faded.</p>
             </div>
             <select
               className="input !w-40 !py-2"
@@ -202,7 +205,7 @@ function PlaybackSection(): React.JSX.Element {
           <div className="flex items-center justify-between gap-4 rounded-2xl border border-white/[0.06] bg-white/[0.025] px-4 py-3.5">
             <div>
               <p className="text-[13.5px] font-medium text-white/90">Visualiser style</p>
-              <p className="mt-0.5 text-xs text-white/40">Six styles, from classic bars to particles. Switch it live from Now Playing or with the V key.</p>
+              <p className="mt-0.5 text-xs text-white/65">Six styles, from classic bars to particles. Switch it live from Now Playing or with the V key.</p>
             </div>
             <select className="input !w-40 !py-2" aria-label="Visualiser style" value={s.visualizerStyle} onChange={(e) => void update({ visualizerStyle: e.target.value as AppSettings['visualizerStyle'] })}>
               {VISUALIZER_STYLES.map((v) => (
@@ -215,7 +218,7 @@ function PlaybackSection(): React.JSX.Element {
         </div>
       </Card>
       <Card title="How playback works" description="Songs play directly from your disk with an HTML5 audio engine routed through Web Audio for the equaliser and visualiser.">
-        <ul className="list-inside list-disc space-y-1.5 text-xs leading-relaxed text-white/50">
+        <ul className="list-inside list-disc space-y-1.5 text-xs leading-relaxed text-white/65">
           <li>MP3, WAV, FLAC, AAC, M4A, OGG and OPUS are supported when the codec is available in Chromium.</li>
           <li>Seeking streams the file with HTTP range requests, so large FLAC files start instantly.</li>
           <li>Volume, shuffle, repeat and the queue are all remembered while the app is open; volume, crossfade, position and recent queues persist across restarts.</li>
@@ -270,7 +273,7 @@ function AudioOutputCard(): React.JSX.Element {
   return (
     <Card title="Audio output" description="Choose where music plays. Output selection depends on the Chromium build and on Windows audio permissions.">
       {!supported ? (
-        <p className="rounded-xl border border-white/[0.07] bg-white/[0.03] px-4 py-3 text-xs leading-relaxed text-white/50">
+        <p className="rounded-xl border border-white/[0.07] bg-white/[0.03] px-4 py-3 text-xs leading-relaxed text-white/65">
           This build does not support choosing an audio output device. Audio always plays on the system default device.
         </p>
       ) : (
@@ -279,7 +282,7 @@ function AudioOutputCard(): React.JSX.Element {
             <p className="flex items-center gap-2 text-[13.5px] font-medium text-white/90">
               <Headphones className="h-4 w-4 text-[color:var(--accent)]" /> Output device
             </p>
-            <p className="mt-0.5 text-xs leading-relaxed text-white/40">
+            <p className="mt-0.5 text-xs leading-relaxed text-white/65">
               {loading ? 'Looking for output devices…' : devices.length ? devices.length + 1 + ' choices. The active device is marked in the player bar.' : 'No other output devices were found. Audio uses the system default device.'}
               {s.audioOutput !== current ? ' The saved device is not connected, so the system default is used.' : ''}
             </p>
@@ -294,7 +297,7 @@ function AudioOutputCard(): React.JSX.Element {
           </select>
         </div>
       )}
-      <p className="mt-2 text-[11px] leading-relaxed text-white/35">
+      <p className="mt-2 text-[11px] leading-relaxed text-white/60">
         Player output: {outputDeviceLabel(outputDevice, devices)}. Windows can hide device names until Auralis may use audio devices; unnamed devices get numbered names.
       </p>
     </Card>
@@ -324,12 +327,12 @@ function LibrarySection(): React.JSX.Element {
     <>
       <Card title="Music library folders" description="Folders are scanned for audio files and watched for new music while Auralis runs.">
         <div className="space-y-2">
-          {s.libraryFolders.length === 0 && <p className="rounded-xl border border-dashed border-white/10 px-4 py-5 text-center text-xs text-white/40">No folders added yet.</p>}
+          {s.libraryFolders.length === 0 && <p className="rounded-xl border border-dashed border-white/10 px-4 py-5 text-center text-xs text-white/65">No folders added yet.</p>}
           {s.libraryFolders.map((folder) => (
             <div key={folder} className="flex items-center gap-3 rounded-xl border border-white/[0.06] bg-white/[0.03] px-3.5 py-2.5">
               <FolderOpen className="h-4 w-4 shrink-0 text-[color:var(--accent)]" />
               <span className="selectable min-w-0 flex-1 truncate text-xs text-white/75" title={folder}>{folder}</span>
-              <button className="icon-btn h-7 w-7 hover:!text-rose-300" title="Remove folder" onClick={async () => {
+              <button className="icon-btn h-7 w-7 hover:!text-rose-300" title="Remove folder" aria-label={`Remove ${folder} from library folders`} onClick={async () => {
                 await window.auralis.library.removeFolder(folder)
                 await useSettings.getState().load()
               }}>
@@ -380,7 +383,7 @@ function LibrarySection(): React.JSX.Element {
         </div>
       </Card>
       <Card title="Metadata & files" description="Auralis reads tags and embedded artwork with music-metadata. Edits in the metadata editor are stored in the library database — original files are only changed if you explicitly confirm deletion.">
-        <p className="text-xs text-white/45">To change a cover or tags, right-click any song → Edit metadata. You can also replace artwork without touching the audio file.</p>
+        <p className="text-xs text-white/65">To change a cover or tags, right-click any song → Edit metadata. You can also replace artwork without touching the audio file.</p>
       </Card>
     </>
   )
@@ -412,7 +415,7 @@ function DownloadsSection(): React.JSX.Element {
         </div>
       </Card>
       <Card title="What can be downloaded" description="Auralis only downloads audio files you are allowed to save.">
-        <ul className="list-inside list-disc space-y-1.5 text-xs leading-relaxed text-white/50">
+        <ul className="list-inside list-disc space-y-1.5 text-xs leading-relaxed text-white/65">
           <li>Direct links to audio files (for example <code className="rounded bg-black/30 px-1">https://example.com/song.mp3</code>).</li>
           <li>Sources that officially offer downloadable audio and do not require bypassing protection.</li>
           <li>Spotify, YouTube Music, SoundCloud, Apple Music and Audiomack links are rejected. Use each platform’s official offline feature instead.</li>
@@ -464,7 +467,6 @@ function MiniSection(): React.JSX.Element {
 
 function SyncSection(): React.JSX.Element {
   const s = useSettings((st) => st.settings)!
-  const update = useSettings((st) => st.update)
   const status = useSync((st) => st.status)
   const toast = useUI((st) => st.toast)
   const [serverUrl, setServerUrl] = useState(s.syncServerUrl)
@@ -491,22 +493,22 @@ function SyncSection(): React.JSX.Element {
   }
 
   const color =
-    status.state === 'synced' ? 'text-emerald-300 border-emerald-400/25 bg-emerald-400/10' : status.state === 'syncing' ? 'text-sky-300 border-sky-400/25 bg-sky-400/10' : status.state === 'offline' || status.state === 'error' ? 'text-amber-200 border-amber-400/25 bg-amber-400/10' : 'text-white/50 border-white/10 bg-white/[0.04]'
+    status.state === 'synced' ? 'text-emerald-300 border-emerald-400/25 bg-emerald-400/10' : status.state === 'syncing' ? 'text-sky-300 border-sky-400/25 bg-sky-400/10' : status.state === 'offline' || status.state === 'error' ? 'text-amber-200 border-amber-400/25 bg-amber-400/10' : 'text-white/65 border-white/10 bg-white/[0.04]'
 
   return (
     <>
       <Card title="Cloud sync" description="Sync playlists, favourites, listening history, playback preferences and theme across devices. Local music files are never uploaded.">
         <div className="mb-4 flex flex-wrap items-center gap-3">
           <span className={cn('rounded-full border px-3 py-1 text-[11px] font-semibold capitalize', color)}>{status.state === 'disabled' ? 'Off' : status.state}</span>
-          <span className="text-xs text-white/50">{status.message}</span>
-          {status.lastSyncAt && <span className="text-[11px] text-white/35">Last sync: {formatDateTime(status.lastSyncAt)}</span>}
+          <span className="text-xs text-white/65">{status.message}</span>
+          {status.lastSyncAt && <span className="text-[11px] text-white/60">Last sync: {formatDateTime(status.lastSyncAt)}</span>}
         </div>
 
         <div className="space-y-3">
           <div>
-            <label className="label">Sync server URL</label>
+            <label className="label" htmlFor="sync-server-url">Sync server URL</label>
             <div className="flex gap-2">
-              <input className="input" value={serverUrl} onChange={(e) => setServerUrl(e.target.value)} placeholder="http://127.0.0.1:8787" spellCheck={false} />
+              <input id="sync-server-url" className="input" type="url" value={serverUrl} onChange={(e) => setServerUrl(e.target.value)} placeholder="http://127.0.0.1:8787" spellCheck={false} />
               <button
                 className="btn-ghost shrink-0"
                 disabled={!serverUrl.trim() || serverUrl.trim() === s.syncServerUrl}
@@ -520,21 +522,21 @@ function SyncSection(): React.JSX.Element {
                 Save URL
               </button>
             </div>
-            <p className="mt-1.5 text-[11px] leading-relaxed text-white/35">
+            <p className="mt-1.5 text-[11px] leading-relaxed text-white/60">
               The repository includes a self-hosted sync server: run <code className="rounded bg-black/30 px-1">npm run sync-server</code> (default <code className="rounded bg-black/30 px-1">http://127.0.0.1:8787</code>). For sync between PCs, host that server somewhere both PCs can reach and enter its URL here.
             </p>
           </div>
 
           {!s.syncEnabled ? (
             <div>
-              <label className="label">Confirm your account password to turn on sync</label>
+              <label className="label" htmlFor="sync-password">Confirm your account password to turn on sync</label>
               <div className="flex gap-2">
-                <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Your Auralis account password" autoComplete="current-password" />
+                <input id="sync-password" className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Your Auralis account password" autoComplete="current-password" />
                 <button className="btn-primary shrink-0" onClick={() => void enable()} disabled={!password || busy}>
                   <Cloud className="h-4 w-4" /> {busy ? 'Connecting…' : 'Enable sync'}
                 </button>
               </div>
-              <p className="mt-1.5 text-[11px] text-white/35">Sign in to your profile first. The password is sent only to your sync server to create or open the matching sync account, and is never stored.</p>
+              <p className="mt-1.5 text-[11px] text-white/60">Sign in to your profile first. The password is sent only to your sync server to create or open the matching sync account, and is never stored.</p>
             </div>
           ) : (
             <div className="flex flex-wrap gap-2">
@@ -562,12 +564,12 @@ function SyncSection(): React.JSX.Element {
             </div>
           )}
 
-          {error && <p className="rounded-xl border border-amber-400/25 bg-amber-400/[0.07] px-3.5 py-2.5 text-xs text-amber-100/85">{error}</p>}
+          {error && <p role="alert" className="rounded-xl border border-amber-400/25 bg-amber-400/[0.07] px-3.5 py-2.5 text-xs text-amber-100/90">{error}</p>}
         </div>
       </Card>
 
       <Card title="What syncs — and how conflicts are handled">
-        <ul className="list-inside list-disc space-y-1.5 text-xs leading-relaxed text-white/50">
+        <ul className="list-inside list-disc space-y-1.5 text-xs leading-relaxed text-white/65">
           <li>Playlists (names, descriptions, artwork links, track order), favourites, listening history, metadata edits, equaliser presets, theme and playback preferences.</li>
           <li>Your audio files stay on this device. Only small JSON records are sent to the sync server.</li>
           <li>Conflicts: playlists and favourites use last-write-wins by timestamp; history is merged as a union; deleted playlists leave a tombstone so deletions propagate.</li>
@@ -575,12 +577,12 @@ function SyncSection(): React.JSX.Element {
         </ul>
       </Card>
       <div className="flex items-center justify-between rounded-2xl border border-white/[0.06] bg-white/[0.02] px-4 py-3">
-        <p className="text-xs text-white/45">Connected music platforms are managed separately.</p>
+        <p className="text-xs text-white/65">Connected music platforms are managed separately.</p>
         <button className="btn-ghost !py-1.5 !text-xs" onClick={() => useUI.getState().navigate('platforms')}>
           <Plug className="h-3.5 w-3.5" /> Connected Platforms
         </button>
       </div>
-      <p className="mt-3 text-[11px] text-white/30">Server URL setting: {s.syncServerUrl}</p>
+      <p className="mt-3 text-[11px] text-white/60">Server URL setting: {s.syncServerUrl}</p>
     </>
   )
 }
@@ -602,7 +604,7 @@ function DataSection(): React.JSX.Element {
             <div key={row.label} className="flex flex-wrap items-center gap-3 rounded-xl border border-white/[0.06] bg-white/[0.03] px-3.5 py-2.5">
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-medium text-white/80">{row.label}</p>
-                <p className="selectable mt-0.5 truncate font-mono text-[11px] text-white/40">{row.path || '—'}</p>
+                <p className="selectable mt-0.5 truncate font-mono text-[11px] text-white/65">{row.path || '—'}</p>
               </div>
               <button className="btn-ghost !px-3 !py-1.5 !text-[11px]" onClick={() => row.path && void window.auralis.app.openPath(row.path)}>
                 <FolderOpen className="h-3.5 w-3.5" /> Open
@@ -681,7 +683,7 @@ function DataSection(): React.JSX.Element {
             <RotateCcw className="h-3.5 w-3.5" /> Reset preferences
           </button>
         </div>
-        <p className="mt-3 text-[11px] leading-relaxed text-white/35">Use Backup &amp; Restore to protect your library, playlists, settings and lyrics. Backups stay on your PC and music files are only copied when you ask for it.</p>
+        <p className="mt-3 text-[11px] leading-relaxed text-white/60">Use Backup &amp; Restore to protect your library, playlists, settings and lyrics. Backups stay on your PC and music files are only copied when you ask for it.</p>
       </Card>
     </>
   )
@@ -750,7 +752,7 @@ function ShortcutsSection(): React.JSX.Element {
                 ) : map[def.id] ? (
                   <kbd className="rounded-lg border border-white/10 bg-black/25 px-2 py-1 text-[11px] font-semibold text-white/70">{comboLabel(map[def.id])}</kbd>
                 ) : (
-                  <span className="text-[11px] text-white/30">Not set</span>
+                  <span className="text-[11px] text-white/60">Not set</span>
                 )}
                 <button
                   className="btn-ghost !px-2.5 !py-1 !text-[11px]"
@@ -771,7 +773,7 @@ function ShortcutsSection(): React.JSX.Element {
             <kbd className="shrink-0 rounded-lg border border-white/10 bg-black/25 px-2 py-1 text-[11px] font-semibold text-white/70">System-wide</kbd>
           </div>
         </div>
-        <p className="mt-3 text-[11px] leading-relaxed text-white/35">
+        <p className="mt-3 text-[11px] leading-relaxed text-white/60">
           Ctrl + F always opens search as a spare key. Press ? at any time to open the shortcut list. Full details are in docs/SHORTCUTS.md.
         </p>
       </Card>
@@ -804,7 +806,7 @@ function UpdateCard(): React.JSX.Element {
           <h2 className="flex items-center gap-2 font-display text-[17px] font-semibold text-white">
             <Rocket className="h-4 w-4 text-[color:var(--accent)]" /> Software updates
           </h2>
-          <p className="mt-1 text-xs leading-relaxed text-white/40">
+          <p className="mt-1 text-xs leading-relaxed text-white/65">
             Auralis checks GitHub Releases for a newer version at startup and every 6 hours. It never installs anything without you.
           </p>
         </div>
@@ -820,7 +822,7 @@ function UpdateCard(): React.JSX.Element {
               Version {status.latestVersion} is available — you have {status.currentVersion}.
             </p>
             {status.notes && (
-              <p className="mt-2 max-h-28 overflow-y-auto whitespace-pre-line text-xs leading-relaxed text-white/50">{status.notes.slice(0, 800)}</p>
+              <p className="mt-2 max-h-28 overflow-y-auto whitespace-pre-line text-xs leading-relaxed text-white/65">{status.notes.slice(0, 800)}</p>
             )}
             <button
               className="btn-primary mt-3 !py-1.5 !text-xs"
@@ -836,10 +838,10 @@ function UpdateCard(): React.JSX.Element {
             You are on the latest version <span className="font-semibold text-white">{status.currentVersion}</span>.
           </p>
         ) : (
-          <p className="text-xs text-white/45">No update check has run yet. Click “Check for updates” to look now.</p>
+          <p className="text-xs text-white/65">No update check has run yet. Click “Check for updates” to look now.</p>
         )}
         {status && (
-          <p className="mt-1.5 text-[11px] text-white/30">Last checked {formatDateTime(status.checkedAt)}</p>
+          <p className="mt-1.5 text-[11px] text-white/60">Last checked {formatDateTime(status.checkedAt)}</p>
         )}
       </div>
 
@@ -866,7 +868,7 @@ function AboutSection(): React.JSX.Element {
         <Logo size={88} className="drop-shadow-[0_0_35px_rgba(139,92,246,0.55)]" />
         <div className="min-w-0 flex-1">
           <h2 className="text-gradient font-display text-[28px] font-semibold tracking-wide">AURALIS</h2>
-          <p className="mt-1 text-xs font-medium uppercase tracking-[0.2em] text-white/35">Version {info?.version || '1.1.0'} · Windows desktop</p>
+          <p className="mt-1 text-xs font-medium uppercase tracking-[0.2em] text-white/60">Version {info?.version || '1.1.0'} · Windows desktop</p>
           <p className="mt-3 max-w-xl text-sm leading-relaxed text-white/55">
             A premium desktop music player. Bring your local library, playlists, equaliser, visualiser, synced lyrics, downloads and connected platforms together in one calm, fast, beautiful place. Free forever — no subscription, no credits, no locked features.
           </p>
@@ -886,14 +888,14 @@ function AboutSection(): React.JSX.Element {
           </div>
         </div>
       </div>
-      <div className="relative mt-6 grid gap-2 text-xs text-white/45 sm:grid-cols-2">
+      <div className="relative mt-6 grid gap-2 text-xs text-white/65 sm:grid-cols-2">
         <p>Built with Electron, React, TypeScript, Tailwind CSS, Framer Motion and SQLite (sql.js).</p>
         <p>Metadata by music-metadata. Icons by Lucide. Audio powered by Chromium & Web Audio.</p>
         <p>Your music never leaves your PC unless you turn on cloud sync.</p>
         <p>© 2026 Auralis Contributors. Released under the MIT License.</p>
       </div>
       {info && (
-        <p className="relative mt-4 selectable font-mono text-[10.5px] text-white/25">Data folder: {info.dataDir}</p>
+        <p className="relative mt-4 selectable font-mono text-[10.5px] text-white/55">Data folder: {info.dataDir}</p>
       )}
     </div>
     </>
@@ -919,10 +921,11 @@ export function SettingsPage(): React.JSX.Element {
           {SECTIONS.map((s) => (
             <button
               key={s.id}
+              aria-current={section === s.id ? 'page' : undefined}
               onClick={() => setSection(s.id)}
               className={cn(
                 'flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-[13px] font-medium transition-all duration-200',
-                section === s.id ? 'border border-white/10 bg-[color:var(--accent-soft)] text-white shadow-glow-sm' : 'border border-transparent text-white/45 hover:bg-white/[0.04] hover:text-white/85'
+                section === s.id ? 'border border-white/10 bg-[color:var(--accent-soft)] text-white shadow-glow-sm' : 'border border-transparent text-white/65 hover:bg-white/[0.04] hover:text-white/85'
               )}
             >
               <s.icon className={cn('h-4 w-4', section === s.id ? 'text-[color:var(--accent)]' : '')} />

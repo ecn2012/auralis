@@ -38,7 +38,7 @@ function SectionCard({ title, description, children }: { title: string; descript
   return (
     <section className="glass mb-4 p-5">
       <h2 className="font-display text-[17px] font-semibold text-white">{title}</h2>
-      {description && <p className="mt-1 text-xs leading-relaxed text-white/40">{description}</p>}
+      {description && <p className="mt-1 text-xs leading-relaxed text-white/65">{description}</p>}
       <div className="mt-4">{children}</div>
     </section>
   )
@@ -49,7 +49,7 @@ function Toggle({ checked, onChange, title, description, disabled }: { checked: 
     <div className="flex items-center justify-between gap-4 rounded-2xl border border-white/[0.06] bg-white/[0.025] px-4 py-3.5">
       <div className="min-w-0">
         <p className="text-[13.5px] font-medium text-white/90">{title}</p>
-        {description && <p className="mt-0.5 text-xs leading-relaxed text-white/40">{description}</p>}
+        {description && <p className="mt-0.5 text-xs leading-relaxed text-white/65">{description}</p>}
       </div>
       <button
         type="button"
@@ -339,7 +339,7 @@ export function BackupRestoreSection(): React.JSX.Element {
           <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-white/[0.06] bg-white/[0.025] px-4 py-3">
             <div className="min-w-0 flex-1">
               <p className="text-[13.5px] font-medium text-white/90">Backup folder</p>
-              <p className="selectable mt-0.5 truncate font-mono text-[11px] text-white/40" title={settings.backupDir}>{settings.backupDir || 'No folder chosen'}</p>
+              <p className="selectable mt-0.5 truncate font-mono text-[11px] text-white/65" title={settings.backupDir}>{settings.backupDir || 'No folder chosen'}</p>
             </div>
             <button type="button" className="btn-ghost !py-1.5 !text-xs" onClick={() => void chooseFolder()}>
               <FolderOpen className="h-3.5 w-3.5" /> Choose folder
@@ -360,7 +360,7 @@ export function BackupRestoreSection(): React.JSX.Element {
               {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <HardDriveDownload className="h-4 w-4" />}
               {creating ? 'Creating backup…' : 'Create backup'}
             </button>
-            <p className="text-[11px] leading-relaxed text-white/35">
+            <p className="text-[11px] leading-relaxed text-white/60">
               Each backup checks its own contents and stores a SHA-256 integrity hash. Files are named with the date and time.
             </p>
           </div>
@@ -370,7 +370,7 @@ export function BackupRestoreSection(): React.JSX.Element {
       <SectionCard title="Backups" description="Every backup in your backup folder. Each file is checked when this list loads.">
         <div className="space-y-2">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs text-white/45">
+            <p className="text-xs text-white/65">
               {loading ? 'Checking backups…' : `${backups.length} backup${backups.length === 1 ? '' : 's'} in this folder`}
               {!loading && listHasMusic ? ' · some include music files' : ''}
             </p>
@@ -386,8 +386,8 @@ export function BackupRestoreSection(): React.JSX.Element {
 
           {!loading && backups.length === 0 && (
             <div className="rounded-2xl border border-dashed border-white/10 px-4 py-8 text-center">
-              <Archive className="mx-auto h-8 w-8 text-white/20" />
-              <p className="mt-2 text-xs text-white/50">No backups yet. Click “Create backup” to protect your data.</p>
+              <Archive className="mx-auto h-8 w-8 text-white/55" />
+              <p className="mt-2 text-xs text-white/65">No backups yet. Click “Create backup” to protect your data.</p>
             </div>
           )}
 
@@ -399,7 +399,7 @@ export function BackupRestoreSection(): React.JSX.Element {
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="selectable truncate text-[13px] font-semibold text-white/90" title={b.fileName}>{b.fileName}</p>
-                  <p className="mt-0.5 text-[11px] text-white/40">
+                  <p className="mt-0.5 text-[11px] text-white/65">
                     {b.createdAt ? `Created ${formatDateTime(b.createdAt)}` : 'Creation date unknown'} · {formatBytes(b.sizeBytes)}
                     {b.appVersion ? ` · Auralis ${b.appVersion}` : ''}
                     {b.manifest ? ` · Format v${b.manifest.formatVersion}` : ''}
@@ -411,7 +411,7 @@ export function BackupRestoreSection(): React.JSX.Element {
                         <Music2 className="h-3 w-3" /> Music files included{b.musicFilesMissing > 0 ? ` (${b.musicFilesAvailable}/${b.musicFilesAvailable + b.musicFilesMissing} found)` : ''}
                       </span>
                     )}
-                    {b.valid && b.manifest && <span className="text-[11px] text-white/40">{summaryLine(b)}</span>}
+                    {b.valid && b.manifest && <span className="text-[11px] text-white/65">{summaryLine(b)}</span>}
                   </div>
                   {!b.valid && b.error && <p className="mt-2 rounded-xl border border-rose-400/20 bg-rose-400/[0.07] px-3 py-2 text-[11px] leading-relaxed text-rose-200/90">{b.error}</p>}
                   {b.warnings.map((w) => (
@@ -419,7 +419,7 @@ export function BackupRestoreSection(): React.JSX.Element {
                   ))}
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
-                  <button type="button" className="btn-primary !px-3 !py-1.5 !text-xs" disabled={!b.valid} onClick={() => openRestore(b.path, b)} title={b.valid ? 'Preview and restore this backup' : b.error || 'This backup is not valid'}>
+                  <button type="button" className="btn-primary !px-3 !py-1.5 !text-xs" disabled={!b.valid} onClick={() => openRestore(b.path, b)} title={b.valid ? 'Preview and restore this backup' : b.error || 'This backup is not valid'} aria-label={b.valid ? 'Preview and restore this backup' : b.error || 'This backup is not valid'}>
                     <ArchiveRestore className="h-3.5 w-3.5" /> Restore
                   </button>
                   <button type="button" className="icon-btn h-8 w-8 hover:!text-rose-300" onClick={() => deleteBackup(b)} title="Delete backup" aria-label={`Delete backup ${b.fileName}`}>
@@ -436,18 +436,18 @@ export function BackupRestoreSection(): React.JSX.Element {
         <div className="grid gap-2.5 md:grid-cols-2">
           <div className="rounded-2xl border border-white/[0.06] bg-white/[0.025] p-4">
             <p className="flex items-center gap-2 text-[13px] font-semibold text-emerald-200"><ListMusic className="h-4 w-4" /> Merge</p>
-            <p className="mt-1.5 text-xs leading-relaxed text-white/50">
+            <p className="mt-1.5 text-xs leading-relaxed text-white/65">
               Combines the backup with your current data. Missing tracks, playlists, favourites, history and lyrics are added. Existing items stay, playlists are combined without duplicates, and newer track details win. Your current settings are kept.
             </p>
           </div>
           <div className="rounded-2xl border border-white/[0.06] bg-white/[0.025] p-4">
             <p className="flex items-center gap-2 text-[13px] font-semibold text-amber-200"><RefreshCw className="h-4 w-4" /> Replace</p>
-            <p className="mt-1.5 text-xs leading-relaxed text-white/50">
+            <p className="mt-1.5 text-xs leading-relaxed text-white/65">
               Replaces your settings, playlists, playlist folders, favourites, listening history, lyrics and track details with the backup. Library tracks that are not in the backup stay in your library. You can undo a replace by restoring the recovery backup made just before it.
             </p>
           </div>
         </div>
-        <p className="mt-3 text-[11px] leading-relaxed text-white/35">
+        <p className="mt-3 text-[11px] leading-relaxed text-white/60">
           Missing files: Auralis does not assume music files are at their old paths. Library entries are kept and marked as missing, so playlists and history are never lost. Merging never deletes your current data.
         </p>
       </SectionCard>
@@ -460,7 +460,7 @@ export function BackupRestoreSection(): React.JSX.Element {
             </span>
           ))}
         </div>
-        <ul className="mt-3 list-inside list-disc space-y-1.5 text-xs leading-relaxed text-white/50">
+        <ul className="mt-3 list-inside list-disc space-y-1.5 text-xs leading-relaxed text-white/65">
           <li>Settings and preferences, equaliser presets, shortcuts, library folders and saved queues.</li>
           <li>Playlists with their folders, order and artwork references, plus favourites, listening history and play counts.</li>
           <li>Plain and synced lyrics, edited track metadata and cached cover artwork.</li>
@@ -499,13 +499,13 @@ export function BackupRestoreSection(): React.JSX.Element {
               <div className="rounded-2xl border border-rose-400/25 bg-rose-400/[0.08] px-4 py-4">
                 <p className="flex items-center gap-2 text-sm font-semibold text-rose-200"><AlertTriangle className="h-4 w-4" /> This backup cannot be restored</p>
                 <p className="mt-1.5 text-xs leading-relaxed text-rose-100/80">{preview.error || 'The backup is invalid or incomplete.'}</p>
-                <p className="mt-2 text-[11px] leading-relaxed text-white/40">Your data has not been changed.</p>
+                <p className="mt-2 text-[11px] leading-relaxed text-white/65">Your data has not been changed.</p>
               </div>
             )}
             {!previewLoading && preview?.ok && preview.manifest && (
               <>
                 <div className="rounded-2xl border border-white/[0.06] bg-white/[0.025] px-4 py-3">
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-white/45">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-white/65">
                     <span className="font-semibold text-white/75">Auralis {preview.manifest.appVersion}</span>
                     <span>Created {formatDateTime(Date.parse(preview.manifest.createdAt))}</span>
                     <span>Format v{preview.manifest.formatVersion}</span>
@@ -513,13 +513,13 @@ export function BackupRestoreSection(): React.JSX.Element {
                   </div>
                   <div className="mt-2 flex flex-wrap gap-1">
                     {preview.manifest.categories.map((cat) => (
-                      <span key={cat} className="rounded-full border border-white/[0.06] bg-black/20 px-2 py-0.5 text-[10px] text-white/45">{BACKUP_CATEGORY_LABELS[cat]}</span>
+                      <span key={cat} className="rounded-full border border-white/[0.06] bg-black/20 px-2 py-0.5 text-[10px] text-white/65">{BACKUP_CATEGORY_LABELS[cat]}</span>
                     ))}
                   </div>
                 </div>
 
                 <div>
-                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-white/35">Restore mode</p>
+                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-white/60">Restore mode</p>
                   <div role="radiogroup" aria-label="Restore mode" className="grid gap-2.5 sm:grid-cols-2">
                     <button
                       type="button"
@@ -532,7 +532,7 @@ export function BackupRestoreSection(): React.JSX.Element {
                         <ListMusic className="h-4 w-4" /> Merge
                         {mode === 'merge' && <CheckCircle2 className="ml-auto h-4 w-4" />}
                       </p>
-                      <p className="mt-1.5 text-[11px] leading-relaxed text-white/45">
+                      <p className="mt-1.5 text-[11px] leading-relaxed text-white/65">
                         Adds what is missing and combines playlists, favourites and history. Keeps your current settings and never deletes current items.
                       </p>
                     </button>
@@ -547,7 +547,7 @@ export function BackupRestoreSection(): React.JSX.Element {
                         <RefreshCw className="h-4 w-4" /> Replace
                         {mode === 'replace' && <CheckCircle2 className="ml-auto h-4 w-4" />}
                       </p>
-                      <p className="mt-1.5 text-[11px] leading-relaxed text-white/45">
+                      <p className="mt-1.5 text-[11px] leading-relaxed text-white/65">
                         Replaces settings, playlists, folders, favourites, history, lyrics and track details with the backup. Tracks that are not in the backup stay in your library.
                       </p>
                     </button>
@@ -555,7 +555,7 @@ export function BackupRestoreSection(): React.JSX.Element {
                 </div>
 
                 <div>
-                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-white/35">What will change</p>
+                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-white/60">What will change</p>
                   <CountRows counts={preview.counts} />
                 </div>
 
@@ -586,7 +586,7 @@ export function BackupRestoreSection(): React.JSX.Element {
                 <Loader2 className="h-7 w-7 animate-spin text-[color:var(--accent)]" />
               </div>
               <p className="mt-4 text-sm font-semibold text-white">{progress?.label || 'Working…'}</p>
-              <p className="mt-1 text-xs text-white/40">Keep Auralis open until the restore finishes.</p>
+              <p className="mt-1 text-xs text-white/65">Keep Auralis open until the restore finishes.</p>
             </div>
             <div className="mx-auto mt-5 h-2 w-full max-w-md overflow-hidden rounded-full bg-white/[0.07]">
               <div className="h-full rounded-full accent-gradient transition-all duration-300" style={{ width: `${Math.max(4, Math.min(100, progress?.percent ?? 4))}%` }} />
@@ -606,7 +606,7 @@ export function BackupRestoreSection(): React.JSX.Element {
                 return (
                   <div key={step.key} className="flex items-center gap-2 text-[11px]">
                     {done ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" /> : idx === current ? <Loader2 className="h-3.5 w-3.5 animate-spin text-[color:var(--accent)]" /> : <span className="h-3.5 w-3.5 rounded-full border border-white/15" />}
-                    <span className={done ? 'text-white/65' : idx === current ? 'text-white/85' : 'text-white/30'}>{step.label}</span>
+                    <span className={done ? 'text-white/65' : idx === current ? 'text-white/85' : 'text-white/60'}>{step.label}</span>
                   </div>
                 )
               })}
@@ -621,7 +621,7 @@ export function BackupRestoreSection(): React.JSX.Element {
                 <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-300" />
                 <div>
                   <p className="text-sm font-semibold text-emerald-100">Backup restored</p>
-                  <p className="mt-1 text-xs leading-relaxed text-white/50">
+                  <p className="mt-1 text-xs leading-relaxed text-white/65">
                     {result.mode === 'merge' ? 'The backup was merged with your library.' : 'Your library data was replaced with the backup.'} The app has reloaded the restored library.
                   </p>
                 </div>
@@ -632,7 +632,7 @@ export function BackupRestoreSection(): React.JSX.Element {
                 <div>
                   <p className="text-sm font-semibold text-rose-100">Restore did not complete</p>
                   <p className="mt-1 text-xs leading-relaxed text-rose-100/75">{result.error || 'An unknown error stopped the restore.'}</p>
-                  <p className="mt-1.5 text-[11px] leading-relaxed text-white/50">
+                  <p className="mt-1.5 text-[11px] leading-relaxed text-white/65">
                     {result.rolledBack ? 'Every database change was rolled back. Your library and settings are unchanged.' : 'No data was changed.'}
                   </p>
                 </div>
@@ -641,7 +641,7 @@ export function BackupRestoreSection(): React.JSX.Element {
 
             {result.ok && (
               <div>
-                <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-white/35">Restore summary</p>
+                <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-white/60">Restore summary</p>
                 <CountRows counts={result.counts} forResult />
               </div>
             )}
@@ -658,21 +658,21 @@ export function BackupRestoreSection(): React.JSX.Element {
             {result.recoveryPath && (
               <div className="rounded-2xl border border-white/[0.07] bg-white/[0.025] px-4 py-3">
                 <p className="flex items-center gap-2 text-xs font-semibold text-white/75"><ShieldCheck className="h-3.5 w-3.5 text-emerald-300" /> Recovery backup of your previous data</p>
-                <p className="selectable mt-1.5 break-all font-mono text-[10.5px] leading-relaxed text-white/40">{result.recoveryPath}</p>
+                <p className="selectable mt-1.5 break-all font-mono text-[10.5px] leading-relaxed text-white/65">{result.recoveryPath}</p>
                 <div className="mt-2.5 flex flex-wrap gap-2">
                   <button type="button" className="btn-ghost !py-1.5 !text-xs" onClick={() => result.recoveryPath && window.auralis.app.showItemInFolder(result.recoveryPath)}>
                     <FolderOpen className="h-3.5 w-3.5" /> Show recovery backup
                   </button>
                 </div>
-                <p className="mt-2 text-[11px] leading-relaxed text-white/35">
+                <p className="mt-2 text-[11px] leading-relaxed text-white/60">
                   {result.ok ? 'You can restore this recovery backup at any time with “Restore from file…”.' : 'Your data is safe. You can restore this recovery backup with “Restore from file…”.'}
                 </p>
               </div>
             )}
             {!result.ok && !result.recoveryPath && (
-              <p className="text-[11px] leading-relaxed text-white/40">No recovery backup was created. Your data is unchanged.</p>
+              <p className="text-[11px] leading-relaxed text-white/65">No recovery backup was created. Your data is unchanged.</p>
             )}
-            <p className="flex items-center gap-1.5 text-[11px] text-white/30"><Heart className="h-3 w-3" /> Backups contain library data only. Music files stay where they are.</p>
+            <p className="flex items-center gap-1.5 text-[11px] text-white/60"><Heart className="h-3 w-3" /> Backups contain library data only. Music files stay where they are.</p>
           </div>
         )}
       </Modal>

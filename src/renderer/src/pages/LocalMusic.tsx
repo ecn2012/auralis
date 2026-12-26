@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Clock, Disc3, FolderOpen, FolderPlus, HardDrive, RefreshCw, ScanLine, Upload, X } from 'lucide-react'
+import { Clock, Disc3, FolderOpen, FolderPlus, HardDrive, ScanLine, Upload, X } from 'lucide-react'
 import { useLibrary } from '../store/library'
 import { useSettings } from '../store/settings'
 import { useUI } from '../store/ui'
@@ -98,7 +98,7 @@ export function LocalMusicPage(): React.JSX.Element {
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-display text-[17px] font-semibold text-white">Music library folders</h2>
-            <p className="mt-0.5 text-xs text-white/40">New audio files added to these folders are imported automatically while Auralis runs.</p>
+            <p className="mt-0.5 text-xs text-white/65">New audio files added to these folders are imported automatically while Auralis runs.</p>
           </div>
           <div className="flex items-center gap-2">
             <label className="flex cursor-pointer items-center gap-2 text-xs text-white/55">
@@ -121,15 +121,15 @@ export function LocalMusicPage(): React.JSX.Element {
           </div>
         </div>
         {scanProgress && (
-          <p className="mb-3 text-[11px] text-white/45">
+          <p className="mb-3 text-[11px] text-white/65">
             Scanning {scanProgress.folder.split(/[\\/]/).pop() || scanProgress.folder}: {scanProgress.phase === 'discovering' ? `${scanProgress.found} audio files found` : `${scanProgress.processed} of ${scanProgress.found} processed`}. You can keep using Auralis while this runs.
           </p>
         )}
         {folders.length === 0 ? (
           <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-white/12 px-4 py-7 text-center">
-            <FolderPlus className="h-7 w-7 text-white/25" />
+            <FolderPlus className="h-7 w-7 text-white/55" />
             <p className="text-sm font-medium text-white/70">No library folders yet</p>
-            <p className="max-w-md text-xs text-white/40">Add a folder to import its music now and watch it for new files. You can also drag and drop files or folders into this window.</p>
+            <p className="max-w-md text-xs text-white/65">Add a folder to import its music now and watch it for new files. You can also drag and drop files or folders into this window.</p>
             <button className="btn-primary mt-2 !py-1.5 !text-xs" onClick={() => void addFolder()}>
               <FolderPlus className="h-3.5 w-3.5" /> Add music folder
             </button>
@@ -142,10 +142,10 @@ export function LocalMusicPage(): React.JSX.Element {
                 <span className="selectable min-w-0 flex-1 truncate text-[13px] text-white/80" title={folder}>
                   {folder}
                 </span>
-                <button className="icon-btn h-7 w-7" onClick={() => void window.auralis.app.openPath(folder)} title="Open folder in Explorer">
-                  <RefreshCw className="h-3.5 w-3.5" />
+                <button className="icon-btn h-7 w-7" onClick={() => void window.auralis.app.openPath(folder)} title="Open folder in Explorer" aria-label={`Open ${folder} in Explorer`}>
+                  <FolderOpen className="h-3.5 w-3.5" />
                 </button>
-                <button className="icon-btn h-7 w-7 hover:!text-rose-300" onClick={() => void removeFolder(folder)} title="Remove folder from library watch list">
+                <button className="icon-btn h-7 w-7 hover:!text-rose-300" onClick={() => void removeFolder(folder)} title="Remove folder from library watch list" aria-label={`Remove ${folder} from library watch list`}>
                   <X className="h-3.5 w-3.5" />
                 </button>
               </div>

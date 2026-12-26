@@ -1,7 +1,6 @@
 import type { ExternalContent, ExternalTrack } from '../../shared/types'
 import type { UrlDetection } from '../../shared/url-detect'
 import { baseContent, fetchJson, HttpError, streamOnlyNote, type AuthContext, type OAuthTokens, type PlatformAdapter } from './types'
-import { redirectUri } from './oauth'
 
 const AUTH_URL = 'https://accounts.spotify.com/authorize'
 const TOKEN_URL = 'https://accounts.spotify.com/api/token'

@@ -26,11 +26,12 @@ import {
 import { currentLyricIndex, parseLyrics, plainToLrc, retimeLine, type LyricLine } from '@shared/lrc'
 import { VISUALIZER_STYLES, remainingTime, type VisualizerStyle } from '@shared/player-extra'
 import { usePlayer } from '../store/player'
-import { useSettings } from '../store/settings'
+import { motionReduced, useSettings } from '../store/settings'
 import { useUI } from '../store/ui'
 import { Artwork } from './Artwork'
 import { Visualizer } from './Visualizer'
 import { cn, coverSrc, formatTime, gradientFor, platformLabel } from '../lib/utils'
+import { useFocusTrap } from '../lib/focus'
 
 function LyricsPanel({
   lines,
@@ -50,7 +51,7 @@ function LyricsPanel({
     const el = activeRef.current
     const container = scrollRef.current
     if (!el || !container) return
-    container.scrollTo({ top: el.offsetTop - container.clientHeight / 2 + el.clientHeight / 2, behavior: 'smooth' })
+    container.scrollTo({ top: el.offsetTop - container.clientHeight / 2 + el.clientHeight / 2, behavior: motionReduced() ? 'auto' : 'smooth' })
   }, [activeIdx])
   if (!lines.length) return <></>
   return (
@@ -65,9 +66,19 @@ function LyricsPanel({
           <div key={`${i}-${line.time ?? 'p'}`} className="group relative">
             <motion.div
               ref={active ? activeRef : undefined}
-              animate={{ opacity: active ? 1 : synced && i < activeIdx ? 0.32 : synced ? 0.42 : 0.62, scale: active ? 1.03 : 1 }}
+              animate={{ opacity: active ? 1 : synced && i < activeIdx ? 0.55 : synced ? 0.62 : 0.72, scale: active ? 1.03 : 1 }}
               transition={{ duration: 0.3 }}
+              role={timed ? 'button' : undefined}
+              tabIndex={timed ? 0 : undefined}
+              aria-label={timed ? `Jump to line: ${line.text || 'music'}` : undefined}
               onClick={() => timed && usePlayer.getState().seek(line.time as number)}
+              onKeyDown={(e) => {
+                if (!timed) return
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  usePlayer.getState().seek(line.time as number)
+                }
+              }}
               className={cn(
                 'origin-left rounded-lg px-3 py-2 pr-10 font-display text-[19px] font-semibold leading-snug transition-colors',
                 active ? 'bg-[color:var(--accent-soft)] text-white drop-shadow-[0_0_18px_var(--accent-glow)]' : 'text-white/80',
@@ -81,7 +92,7 @@ function LyricsPanel({
                 e.stopPropagation()
                 onRetime(i)
               }}
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-white/35 opacity-0 transition hover:bg-white/10 hover:text-white focus-visible:opacity-100 group-hover:opacity-100"
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-white/60 opacity-0 transition hover:bg-white/10 hover:text-white focus-visible:opacity-100 group-hover:opacity-100"
               title="Set this line to the current playback time"
               aria-label={`Set line ${i + 1} to the current playback time`}
             >
@@ -111,7 +122,7 @@ function NowPlayingProgress({ fallbackDuration, disabled }: { fallbackDuration: 
   }
   return (
     <div className="mt-5 flex items-center gap-3">
-      <span className="w-10 text-right text-xs tabular-nums text-white/50" aria-label="Elapsed time">
+      <span className="w-10 text-right text-xs tabular-nums text-white/65" aria-label="Elapsed time">
         {formatTime(shown)}
       </span>
       <input
@@ -129,7 +140,7 @@ function NowPlayingProgress({ fallbackDuration, disabled }: { fallbackDuration: 
         aria-label="Playback position"
         aria-valuetext={`${formatTime(shown)} of ${formatTime(dur)}`}
       />
-      <span className="w-12 text-left text-xs tabular-nums text-white/50" title={showRemaining ? 'Time remaining' : 'Total duration'}>
+      <span className="w-12 text-left text-xs tabular-nums text-white/65" title={showRemaining ? 'Time remaining' : 'Total duration'}>
         {showRemaining ? `-${formatTime(remainingTime(shown, dur))}` : formatTime(dur)}
       </span>
     </div>
@@ -160,12 +171,16 @@ export function NowPlaying(): React.JSX.Element {
   const settings = useSettings((s) => s.settings)
   const update = useSettings((s) => s.update)
   const [fetching, setFetching] = useState(false)
+  const panelRef = useRef<HTMLDivElement | null>(null)
+  // Keeps keyboard focus inside Now Playing while it is open and returns it to the opener on close.
+  useFocusTrap(panelRef, open)
 
   const cover = coverSrc(current)
   const lines = useMemo(() => parseLyrics(current?.lyrics || ''), [current?.lyrics])
   const synced = useMemo(() => lines.some((l) => l.time !== null), [lines])
   const style: VisualizerStyle = settings?.visualizerStyle || 'bars'
   const showVisualizer = settings?.showVisualizer !== false
+  const reduced = motionReduced()
 
   const findLyrics = async (): Promise<void> => {
     if (!current) return
@@ -226,12 +241,15 @@ export function NowPlaying(): React.JSX.Element {
     <AnimatePresence>
       {open && (
         <motion.div
-          className="fixed inset-0 z-[60] flex flex-col overflow-hidden"
+          ref={panelRef}
+          tabIndex={-1}
+          className="fixed inset-0 z-[60] flex flex-col overflow-hidden outline-none"
           initial={{ opacity: 0, y: 26, scale: 0.985 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 22, scale: 0.985 }}
           transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
           role="dialog"
+          aria-modal="true"
           aria-label="Now playing"
         >
           {/* Artwork-based animated background: crossfades between tracks and falls back to a gradient */}
@@ -267,7 +285,7 @@ export function NowPlaying(): React.JSX.Element {
                     aria-pressed={style === s.id}
                     className={cn(
                       'rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition-all',
-                      style === s.id ? 'bg-[color:var(--accent-soft)] text-white shadow-glow-sm' : 'text-white/45 hover:text-white'
+                      style === s.id ? 'bg-[color:var(--accent-soft)] text-white shadow-glow-sm' : 'text-white/65 hover:text-white'
                     )}
                   >
                     {s.label}
@@ -275,7 +293,7 @@ export function NowPlaying(): React.JSX.Element {
                 ))}
               </div>
               <button
-                className={cn('icon-btn', !showVisualizer && 'text-white/35')}
+                className={cn('icon-btn', !showVisualizer && 'text-white/60')}
                 onClick={() => void update({ showVisualizer: !showVisualizer })}
                 title={showVisualizer ? 'Hide visualiser (V)' : 'Show visualiser (V)'}
                 aria-label={showVisualizer ? 'Hide visualiser' : 'Show visualiser'}
@@ -297,7 +315,7 @@ export function NowPlaying(): React.JSX.Element {
                   <Heart className={cn('h-[18px] w-[18px]', current.favorite && 'fill-current text-rose-400')} />
                 </button>
               )}
-              <button className="no-drag btn-ghost !rounded-full !px-4 !py-2 !text-xs" onClick={close} title="Close (Esc)">
+              <button className="no-drag btn-ghost !rounded-full !px-4 !py-2 !text-xs" onClick={close} title="Close (Esc)" aria-label="Close (Esc)">
                 Close
               </button>
             </div>
@@ -311,10 +329,10 @@ export function NowPlaying(): React.JSX.Element {
                 <motion.div
                   className="absolute -inset-8 rounded-full blur-3xl"
                   style={{ background: 'radial-gradient(circle, var(--accent-glow), transparent 70%)' }}
-                  animate={{ opacity: [0.45, 0.8, 0.45] }}
-                  transition={{ duration: 4, repeat: Infinity, ease: 'easeInOut' }}
+                  animate={reduced ? { opacity: 0.55 } : { opacity: [0.45, 0.8, 0.45] }}
+                  transition={reduced ? { duration: 0 } : { duration: 4, repeat: Infinity, ease: 'easeInOut' }}
                 />
-                <motion.div animate={{ y: [0, -5, 0] }} transition={{ duration: 5, repeat: Infinity, ease: 'easeInOut' }} className="relative">
+                <motion.div animate={reduced ? undefined : { y: [0, -5, 0] }} transition={reduced ? undefined : { duration: 5, repeat: Infinity, ease: 'easeInOut' }} className="relative">
                   <Artwork
                     src={cover}
                     seed={current?.album || current?.title || 'auralis'}
@@ -343,7 +361,7 @@ export function NowPlaying(): React.JSX.Element {
                 ) : (
                   <>
                     <h1 className="font-display text-2xl font-semibold text-white">Nothing playing</h1>
-                    <p className="mt-1 text-sm text-white/45">Choose a song to light up this stage.</p>
+                    <p className="mt-1 text-sm text-white/65">Choose a song to light up this stage.</p>
                   </>
                 )}
 
@@ -411,7 +429,7 @@ export function NowPlaying(): React.JSX.Element {
             <div className="glass flex min-h-[300px] flex-col overflow-hidden rounded-3xl">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] px-5 py-3.5">
                 <div className="flex items-center gap-2">
-                  <Mic2 className="h-4 w-4 text-[color:var(--accent)]" />
+                  <Mic2 className="h-4 w-4 text-[color:var(--accent)]" aria-hidden="true" />
                   <p className="text-sm font-semibold text-white">Lyrics</p>
                   {current?.lyrics && <span className="chip !py-0.5 !text-[10px]">{synced ? 'Synced' : 'Plain text'}</span>}
                 </div>
@@ -452,9 +470,9 @@ export function NowPlaying(): React.JSX.Element {
                   <LyricsPane lines={lines} synced={synced} onRetime={retimeLineAt} />
                 ) : (
                   <div className="flex h-full flex-col items-center justify-center px-6 py-8 text-center">
-                    <Sparkles className="mb-3 h-8 w-8 text-white/25" />
+                    <Sparkles className="mb-3 h-8 w-8 text-white/55" />
                     <p className="font-display text-lg font-semibold text-white/85">{current ? 'No lyrics yet' : 'Lyrics live here'}</p>
-                    <p className="mt-1 max-w-xs text-xs leading-relaxed text-white/40">
+                    <p className="mt-1 max-w-xs text-xs leading-relaxed text-white/65">
                       {current
                         ? 'Auralis looks for lyrics automatically. You can also search online, import an .lrc file or write them by hand.'
                         : 'Play a song to see its lyrics. Auralis reads embedded lyrics and .lrc files, or finds them online.'}

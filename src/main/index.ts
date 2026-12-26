@@ -1,4 +1,4 @@
-import { app, BrowserWindow, globalShortcut, Menu, nativeImage, Tray } from 'electron'
+import { app, BrowserWindow, globalShortcut, Menu, nativeImage, Tray, type WebContents } from 'electron'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { openDbDetailed } from './db'
@@ -150,21 +150,42 @@ function createMainWindow(): BrowserWindow {
   win.on('closed', () => {
     if (mainWindow === win) mainWindow = null
   })
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) void import('electron').then(({ shell }) => shell.openExternal(url))
-    return { action: 'deny' }
-  })
-  win.webContents.on('will-navigate', (event, url) => {
-    if (url !== win.webContents.getURL() && !url.startsWith('http://localhost') && !url.startsWith('http://127.0.0.1')) {
-      event.preventDefault()
-    }
-  })
+  guardNavigation(win.webContents)
 
   const target = rendererUrl()
   if (target.url) void win.loadURL(target.url)
   else void win.loadFile(target.file!, { hash: target.hash })
 
   return win
+}
+
+/** Opens http(s) links in the default browser and denies everything else. */
+function guardNavigation(contents: WebContents): void {
+  contents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) {
+      void import('electron')
+        .then(({ shell }) => shell.openExternal(url))
+        .catch((err) => console.warn('[window] could not open external link', err))
+    }
+    return { action: 'deny' }
+  })
+  contents.on('will-navigate', (event, url) => {
+    if (!isNavigationAllowed(contents, url)) event.preventDefault()
+  })
+}
+
+/** In development only the dev server origin may be navigated to; production pages never navigate away. */
+function isNavigationAllowed(contents: WebContents, url: string): boolean {
+  if (url === contents.getURL()) return true
+  const dev = rendererUrl()
+  if (!dev.url) return false
+  try {
+    const allowed = new URL(dev.url)
+    const next = new URL(url)
+    return (allowed.protocol === 'http:' || allowed.protocol === 'https:') && next.protocol === allowed.protocol && next.host === allowed.host
+  } catch {
+    return false
+  }
 }
 
 function openMini(): void {
@@ -196,6 +217,7 @@ function openMini(): void {
     }
   })
   miniWindow.setMenuBarVisibility(false)
+  guardNavigation(miniWindow.webContents)
   miniWindow.once('ready-to-show', () => miniWindow?.show())
   miniWindow.webContents.on('did-finish-load', () => {
     const state = getLastMiniState()

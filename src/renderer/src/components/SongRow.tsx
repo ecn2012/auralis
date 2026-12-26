@@ -44,9 +44,9 @@ export const SongRow = memo(function SongRow({
   trailing,
   subtitleOverride
 }: SongRowProps) {
-  const currentId = usePlayer((s) => s.current?.id)
-  const isPlaying = usePlayer((s) => s.isPlaying)
-  const isCurrent = currentId === song.id
+  // Both selectors return booleans, so a row only re-renders when its own state changes.
+  const isCurrent = usePlayer((s) => s.current?.id === song.id)
+  const isPlaying = usePlayer((s) => s.current?.id === song.id && s.isPlaying)
 
   const play = (): void => {
     const player = usePlayer.getState()
@@ -100,19 +100,19 @@ export const SongRow = memo(function SongRow({
       <div className="flex h-7 w-7 items-center justify-center">
         {showIndex && !isCurrent ? (
           <>
-            <span className="text-xs tabular-nums text-white/35 group-hover:hidden">{index !== undefined ? index + 1 : ''}</span>
-            <button onClick={play} className="hidden text-white group-hover:flex" title="Play">
+            <span className="text-xs tabular-nums text-white/60 group-hover:hidden">{index !== undefined ? index + 1 : ''}</span>
+            <button onClick={play} className="hidden text-white group-hover:flex" title="Play" aria-label={`Play ${song.title}`}>
               <Play className="h-3.5 w-3.5 fill-current" />
             </button>
           </>
         ) : isCurrent ? (
-          <span className={cn('eq-bars flex h-4 items-end gap-[2px]', isPlaying ? 'text-[color:var(--accent)]' : 'text-white/40')} aria-label={isPlaying ? 'Now playing' : 'Paused'}>
+          <span role="img" className={cn('eq-bars flex h-4 items-end gap-[2px]', isPlaying ? 'text-[color:var(--accent)]' : 'text-white/65')} aria-label={isPlaying ? 'Now playing' : 'Paused'}>
             <span style={{ height: 14, animationPlayState: isPlaying ? 'running' : 'paused', transform: isPlaying ? undefined : 'scaleY(0.4)' }} />
             <span style={{ height: 14, animationPlayState: isPlaying ? 'running' : 'paused', transform: isPlaying ? undefined : 'scaleY(0.6)' }} />
             <span style={{ height: 14, animationPlayState: isPlaying ? 'running' : 'paused', transform: isPlaying ? undefined : 'scaleY(0.3)' }} />
           </span>
         ) : (
-          <button onClick={play} className="flex text-white/35 transition hover:text-white" title="Play">
+          <button onClick={play} className="flex text-white/60 transition hover:text-white" title="Play" aria-label={`Play ${song.title}`}>
             <Play className="h-3.5 w-3.5 fill-current" />
           </button>
         )}
@@ -121,7 +121,7 @@ export const SongRow = memo(function SongRow({
       {/* Title block */}
       <div className="flex min-w-0 items-center gap-3">
         {showArtwork && (
-          <button onClick={play} className="relative shrink-0" title="Play">
+          <button onClick={play} className="relative shrink-0" title="Play" aria-label={`Play ${song.title}`}>
             <Artwork src={coverSrc(song)} seed={song.album || song.title} className="h-10 w-10 rounded-lg" iconClassName="h-4 w-4" />
           </button>
         )}
@@ -136,7 +136,7 @@ export const SongRow = memo(function SongRow({
               </span>
             )}
           </div>
-          <p className="truncate text-xs text-white/45" title={song.artist}>
+          <p className="truncate text-xs text-white/65" title={song.artist}>
             {subtitleOverride || song.artist}
           </p>
         </div>
@@ -145,7 +145,7 @@ export const SongRow = memo(function SongRow({
       {/* Album */}
       <div className="hidden min-w-0 md:block">
         {showAlbum && (
-          <p className="truncate text-xs text-white/40" title={song.album}>
+          <p className="truncate text-xs text-white/65" title={song.album}>
             {song.album || '—'}
             {song.year ? ` · ${song.year}` : ''}
           </p>
@@ -155,11 +155,11 @@ export const SongRow = memo(function SongRow({
       {/* Actions */}
       <div className="flex items-center justify-end gap-1">
         {trailing}
-        <motion.button whileTap={{ scale: 0.8 }} onClick={toggleFav} className={cn('icon-btn h-8 w-8', song.favorite ? 'text-rose-400 hover:text-rose-300' : 'opacity-0 group-hover:opacity-100')} title="Favourite">
+        <motion.button whileTap={{ scale: 0.8 }} onClick={toggleFav} className={cn('icon-btn h-8 w-8', song.favorite ? 'text-rose-400 hover:text-rose-300' : 'opacity-0 group-hover:opacity-100')} title={song.favorite ? 'Remove from favourites' : 'Add to favourites'} aria-label={song.favorite ? `Remove ${song.title} from favourites` : `Add ${song.title} to favourites`} aria-pressed={song.favorite}>
           <Heart className={cn('h-4 w-4', song.favorite && 'fill-current')} />
         </motion.button>
-        <span className="w-10 text-right text-xs tabular-nums text-white/40">{formatTime(song.duration)}</span>
-        <button onClick={openMenu} className="icon-btn h-8 w-8 opacity-0 group-hover:opacity-100" title="More options">
+        <span className="w-10 text-right text-xs tabular-nums text-white/65">{formatTime(song.duration)}</span>
+        <button onClick={openMenu} className="icon-btn h-8 w-8 opacity-0 group-hover:opacity-100" title="More options" aria-label={`More options for ${song.title}`} aria-haspopup="menu">
           <MoreHorizontal className="h-4 w-4" />
         </button>
       </div>

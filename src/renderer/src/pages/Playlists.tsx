@@ -166,11 +166,11 @@ export function PlaylistsPage(): React.JSX.Element {
         <>
           <div className="mb-5 flex flex-wrap items-center gap-2.5">
             <div className="relative min-w-[200px] flex-1">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-white/30" />
-              <input className="input !pl-10" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search playlists…" />
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-white/60" />
+              <input className="input !pl-10" aria-label="Search playlists" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search playlists…" />
             </div>
             <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3">
-              <ArrowDownWideNarrow className="h-4 w-4 text-white/35" />
+              <ArrowDownWideNarrow className="h-4 w-4 text-white/60" />
               <select className="bg-transparent py-2.5 text-sm text-white/75 outline-none" value={sortKey} onChange={(e) => setSortKey(e.target.value as PlaylistSortKey)} aria-label="Sort playlists">
                 {(Object.keys(SORT_LABELS) as PlaylistSortKey[]).map((k) => (
                   <option key={k} value={k} className="bg-[#140f2c]">
@@ -195,17 +195,17 @@ export function PlaylistsPage(): React.JSX.Element {
                 }}
               >
                 <div className="mb-3 flex items-center gap-2 px-1">
-                  <button onClick={() => toggleFolder(folder.id)} className="flex items-center gap-2 text-left text-sm font-semibold text-white/85" title={isCollapsed ? 'Show folder' : 'Hide folder'}>
-                    {isCollapsed ? <ChevronRight className="h-4 w-4 text-white/40" /> : <ChevronDown className="h-4 w-4 text-white/40" />}
+                  <button onClick={() => toggleFolder(folder.id)} className="flex items-center gap-2 text-left text-sm font-semibold text-white/85" title={isCollapsed ? 'Show folder' : 'Hide folder'} aria-expanded={!isCollapsed} aria-label={`${isCollapsed ? 'Show' : 'Hide'} folder ${folder.name}`}>
+                    {isCollapsed ? <ChevronRight className="h-4 w-4 text-white/65" /> : <ChevronDown className="h-4 w-4 text-white/65" />}
                     <Folder className="h-4 w-4 text-[color:var(--accent)]" />
                     {folder.name}
                   </button>
-                  <span className="text-xs text-white/35">{pluralize(list.length, 'playlist')}</span>
+                  <span className="text-xs text-white/60">{pluralize(list.length, 'playlist')}</span>
                   <div className="ml-auto flex items-center gap-1">
-                    <button className="icon-btn h-8 w-8" title="Rename folder" onClick={() => openForm({ mode: 'folder', folder })}>
+                    <button className="icon-btn h-8 w-8" title="Rename folder" aria-label="Rename folder" onClick={() => openForm({ mode: 'folder', folder })}>
                       <Pencil className="h-3.5 w-3.5" />
                     </button>
-                    <button className="icon-btn h-8 w-8 hover:!text-rose-300" title="Delete folder" onClick={() => deleteFolder(folder)}>
+                    <button className="icon-btn h-8 w-8 hover:!text-rose-300" title="Delete folder" aria-label="Delete folder" onClick={() => deleteFolder(folder)}>
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
@@ -213,7 +213,7 @@ export function PlaylistsPage(): React.JSX.Element {
                 {!isCollapsed && (
                   <>
                     {list.length === 0 ? (
-                      <p className="px-2 pb-2 text-xs text-white/35">No playlists here yet. Drag a playlist onto this folder to add it.</p>
+                      <p className="px-2 pb-2 text-xs text-white/60">No playlists here yet. Drag a playlist onto this folder to add it.</p>
                     ) : (
                       <div className="grid grid-cols-[repeat(auto-fill,minmax(168px,1fr))] gap-x-4 gap-y-7 justify-items-center">
                         {list.map((pl) => card(pl, list))}
@@ -230,7 +230,7 @@ export function PlaylistsPage(): React.JSX.Element {
               <motion.button
                 whileHover={{ y: -4 }}
                 onClick={() => openForm({ mode: 'create' })}
-                className="group flex aspect-square w-[168px] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-white/15 bg-white/[0.02] text-white/40 transition-all duration-300 hover:border-[color:var(--accent)]/60 hover:bg-[color:var(--accent-soft)] hover:text-white"
+                className="group flex aspect-square w-[168px] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-white/15 bg-white/[0.02] text-white/65 transition-all duration-300 hover:border-[color:var(--accent)]/60 hover:bg-[color:var(--accent-soft)] hover:text-white"
               >
                 <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white/[0.06] transition-transform duration-300 group-hover:scale-110">
                   <Plus className="h-5 w-5" />

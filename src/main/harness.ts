@@ -145,8 +145,13 @@ export async function runHarness(win: BrowserWindow, ctx: IpcContext): Promise<v
       await js(win, `window.__auralis?.reloadAll()`)
       await sleep(400)
       await js(win, `window.__auralis?.playSong(${songA.id})`)
-      await sleep(1800)
-      const state1 = await js<any>(win, `window.__auralis?.playerState()`)
+      // Poll instead of a fixed delay: audio start can be slower on a cold packaged launch.
+      let state1: any = null
+      for (let i = 0; i < 30; i++) {
+        await sleep(150)
+        state1 = await js<any>(win, `window.__auralis?.playerState()`)
+        if (state1?.isPlaying && (state1.currentTime ?? 0) > 0.6) break
+      }
       check('player.play (audio advances)', !!state1?.isPlaying && state1.currentTime > 0.6, JSON.stringify({ playing: state1?.isPlaying, t: state1?.currentTime, dur: state1?.duration, error: state1?.error }))
       await js(win, `window.__auralis?.seek(2.5)`)
       await sleep(500)
@@ -558,6 +563,157 @@ export async function runHarness(win: BrowserWindow, ctx: IpcContext): Promise<v
         p5MusicList.some((b) => b.valid && b.includesMusicFiles) && p5MusicList.some((b) => !b.valid) && p5Del?.ok === true && !!p5MusicPath && !existsSync(p5MusicPath) && !!p5MusicSidecar && !existsSync(p5MusicSidecar),
         JSON.stringify({ valid: p5MusicList.filter((b) => b.valid).length, invalid: p5MusicList.filter((b) => !b.valid).length })
       )
+
+      // 14. Phase 6: accessibility, reduced motion and audio reliability regressions
+      const p6Songs = (await js<any[]>(win, 'window.auralis.library.list()')).filter((s) => s.source === 'local' && s.path && !s.missing)
+      const p6Ids = p6Songs.slice(0, 2).map((s) => s.id)
+      await js(win, `window.__auralis?.playQueue(${JSON.stringify(p6Ids)}, 0)`)
+      await sleep(500)
+      const p6Playing = await js<any>(win, 'window.__auralis?.playerState()')
+      await js(win, 'window.__auralis?.pause()')
+      await sleep(200)
+      const p6Paused = await js<any>(win, 'window.__auralis?.playerState()')
+      await js(win, "window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true }))")
+      await sleep(400)
+      const p6Resumed = await js<any>(win, 'window.__auralis?.playerState()')
+      await js(win, "window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true }))")
+      await sleep(250)
+      check(
+        'phase6.play, pause and keyboard resume work',
+        p6Ids.length >= 2 && p6Playing?.isPlaying === true && p6Paused?.isPlaying === false && p6Resumed?.isPlaying === true,
+        JSON.stringify({ ids: p6Ids.length, playing: p6Playing?.isPlaying, paused: p6Paused?.isPlaying, resumed: p6Resumed?.isPlaying })
+      )
+      await js(win, `window.__auralis?.playQueue(${JSON.stringify(p6Ids)}, 1)`)
+      await sleep(450)
+      await js(win, 'window.__auralis?.prev()')
+      await sleep(450)
+      const p6Prev = await js<any>(win, 'window.__auralis?.playerState()')
+      await js(win, 'window.__auralis?.next()')
+      await sleep(450)
+      const p6Next = await js<any>(win, 'window.__auralis?.playerState()')
+      await sleep(650)
+      await js(win, 'window.__auralis?.seek(0.5)')
+      await sleep(350)
+      const p6Seek = await js<any>(win, 'window.__auralis?.playerState()')
+      await js(win, 'window.__auralis?.pause()')
+      check(
+        'phase6.previous, next and seek stay stable',
+        p6Prev?.song?.id === p6Ids[0] && p6Next?.song?.id === p6Ids[1] && p6Seek?.currentTime >= 0.2 && p6Seek?.currentTime <= 3,
+        JSON.stringify({ prev: p6Prev?.song?.id, next: p6Next?.song?.id, seek: p6Seek?.currentTime })
+      )
+      const p6VolBefore = Number(p6Seek?.volume)
+      await js(win, 'window.__auralis?.adjustVolume(0.05)')
+      await sleep(150)
+      const p6VolUp = await js<any>(win, 'window.__auralis?.playerState()')
+      await js(win, 'window.__auralis?.toggleMute()')
+      await sleep(150)
+      const p6Muted = await js<any>(win, 'window.__auralis?.playerState()')
+      await js(win, 'window.__auralis?.toggleMute()')
+      await sleep(150)
+      await js(win, 'window.__auralis?.adjustVolume(-0.05)')
+      await sleep(200)
+      const p6VolBack = await js<any>(win, 'window.__auralis?.playerState()')
+      check(
+        'phase6.volume and mute controls respond and restore',
+        Math.abs(p6VolUp.volume - Math.min(1, p6VolBefore + 0.05)) < 0.001 && p6Muted.muted === !p6Seek.muted && p6VolBack.muted === p6Seek.muted && Math.abs(p6VolBack.volume - p6VolBefore) < 0.001,
+        JSON.stringify({ before: p6VolBefore, up: p6VolUp.volume, back: p6VolBack.volume, muted: p6Muted.muted })
+      )
+      const p6VisOff = await js<any>(win, "window.auralis.settings.update({ showVisualizer: false, eqEnabled: true, eqPreset: 'Bass Boost' })")
+      const p6VisOn = await js<any>(win, "window.auralis.settings.update({ showVisualizer: true, eqEnabled: false, eqPreset: 'Flat' })")
+      check(
+        'phase6.visualiser and equaliser toggles save',
+        p6VisOff?.showVisualizer === false && p6VisOff?.eqEnabled === true && p6VisOn?.showVisualizer === true && p6VisOn?.eqEnabled === false,
+        JSON.stringify({ visOff: p6VisOff?.showVisualizer, eqOff: p6VisOn?.eqEnabled })
+      )
+      const p6MissingPath = join(workDir, 'Missing Track.wav')
+      writeFileSync(p6MissingPath, makeWav(1, 330))
+      await js(win, `window.auralis.library.importFiles(${JSON.stringify([p6MissingPath])})`)
+      await sleep(500)
+      await js(win, 'window.__auralis?.reloadAll()')
+      await sleep(300)
+      const p6MissingSong = (await js<any[]>(win, 'window.auralis.library.list()')).find((s) => s.path === p6MissingPath)
+      let p6MissingState: any = null
+      if (p6MissingSong) {
+        rmSync(p6MissingPath, { force: true })
+        await js(win, `window.__auralis?.playQueue([${p6MissingSong.id}], 0)`)
+        await sleep(1500)
+        p6MissingState = await js<any>(win, 'window.__auralis?.playerState()')
+        await js(win, 'window.__auralis?.pause()')
+        await js(win, `window.auralis.library.removeSong(${p6MissingSong.id}, false)`)
+      }
+      check(
+        'phase6.missing music file stops safely with a clear error',
+        !!p6MissingSong && typeof p6MissingState?.error === 'string' && p6MissingState.error.length > 0 && p6MissingState?.isPlaying === false,
+        JSON.stringify({ found: !!p6MissingSong, error: String(p6MissingState?.error || '').slice(0, 90) })
+      )
+
+      const p6MotionOn = await js<any>(win, "window.auralis.settings.update({ reducedMotion: 'on' })")
+      await js(win, 'window.__auralis?.reloadAll()')
+      await sleep(300)
+      const p6MotionAttr = await js<string | null>(win, 'document.documentElement.dataset.reducedMotion')
+      const p6MotionOff = await js<any>(win, "window.auralis.settings.update({ reducedMotion: 'off' })")
+      await js(win, 'window.__auralis?.reloadAll()')
+      await sleep(300)
+      const p6MotionAttrOff = await js<string | null>(win, 'document.documentElement.dataset.reducedMotion')
+      await js(win, "window.auralis.settings.update({ reducedMotion: 'system' })")
+      await js(win, 'window.__auralis?.reloadAll()')
+      check(
+        'phase6.reduced motion preference updates the document',
+        p6MotionOn?.reducedMotion === 'on' && p6MotionAttr === 'true' && p6MotionOff?.reducedMotion === 'off' && p6MotionAttrOff === 'false',
+        JSON.stringify({ on: p6MotionAttr, off: p6MotionAttrOff })
+      )
+      const p6Live = await js<any>(win, `(() => { const el = document.querySelector('[aria-label="Notifications"]'); return { live: el?.getAttribute('aria-live') || null } })()`)
+      check('phase6.toasts expose a polite live region', p6Live?.live === 'polite', JSON.stringify(p6Live))
+
+      // Focus trap and focus restore through the shortcuts dialog (a Modal).
+      const p6FocusBefore = await js<any>(win, `(() => { const b = document.querySelector('aside button'); if (!b) return null; b.focus(); return { ok: document.activeElement === b } })()`)
+      await js(win, 'window.__auralis?.openShortcuts()')
+      await sleep(400)
+      const p6Dialog = await js<any>(
+        win,
+        `(() => { const d = document.querySelector('[role="dialog"][aria-modal="true"]'); if (!d) return null; const items = [...d.querySelectorAll('button,a[href],input,select,textarea,[tabindex]:not([tabindex="-1"])')].filter((el) => el.getClientRects().length > 0); return { labelled: !!d.getAttribute('aria-labelledby') || !!d.getAttribute('aria-label'), inside: d.contains(document.activeElement), count: items.length } })()`
+      )
+      const p6Trap = await js<any>(
+        win,
+        `(() => { const d = document.querySelector('[role="dialog"][aria-modal="true"]'); if (!d) return null; const items = [...d.querySelectorAll('button,a[href],input,select,textarea,[tabindex]:not([tabindex="-1"])')].filter((el) => el.getClientRects().length > 0); if (!items.length) return null; items[items.length - 1].focus(); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })); const wrapped = document.activeElement === items[0]; items[0].focus(); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true })); return { wrapped, reverse: document.activeElement === items[items.length - 1] } })()`
+      )
+      await js(win, 'window.__auralis?.closeOverlays()')
+      await sleep(400)
+      const p6FocusAfter = await js<any>(win, `(() => { const b = document.querySelector('aside button'); return { restored: !!b && document.activeElement === b } })()`)
+      check(
+        'phase6.modal traps focus, is labelled and restores focus when closed',
+        p6FocusBefore?.ok === true && p6Dialog?.inside === true && p6Dialog?.labelled === true && p6Trap?.wrapped === true && p6Trap?.reverse === true && p6FocusAfter?.restored === true,
+        JSON.stringify({ dialog: p6Dialog, trap: p6Trap, restored: p6FocusAfter?.restored })
+      )
+
+      const p6Routes = ['settings', 'profile', 'import', 'downloads', 'local', 'discover', 'playlists', 'history', 'home', 'library']
+      const p6UnnamedButtons: string[] = []
+      const p6UnlabelledFields: string[] = []
+      let p6FieldCount = 0
+      for (const r of p6Routes) {
+        await js(win, `window.__auralis?.go(${JSON.stringify(r)})`)
+        await sleep(450)
+        const sweep = await js<any>(
+          win,
+          `(() => {
+            const visible = (el) => el.getClientRects().length > 0
+            const buttons = [...document.querySelectorAll('button')].filter((b) => visible(b) && !b.disabled)
+            const unnamed = buttons.filter((b) => !(b.getAttribute('aria-label') || b.getAttribute('aria-labelledby') || (b.getAttribute('title') || '').trim() || (b.textContent || '').trim())).map((b) => (b.className || '').toString().slice(0, 50) + '|' + b.innerHTML.slice(0, 40))
+            const fields = [...document.querySelectorAll('input:not([type="hidden"]),select,textarea')].filter((el) => visible(el) && !el.disabled)
+            const unlabelled = fields.filter((el) => !(el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || (el.labels && el.labels.length > 0) || (el.getAttribute('title') || '').trim())).map((el) => el.tagName + ':' + (el.getAttribute('type') || '') + ':' + (el.getAttribute('placeholder') || '').slice(0, 30))
+            return { unnamed, unlabelled, fields: fields.length }
+          })()`
+        )
+        p6FieldCount += sweep.fields
+        p6UnnamedButtons.push(...sweep.unnamed.map((x: string) => r + ':' + x))
+        p6UnlabelledFields.push(...sweep.unlabelled.map((x: string) => r + ':' + x))
+      }
+      check(
+        'phase6.visible buttons and form fields have accessible names on main pages',
+        p6FieldCount > 10 && p6UnnamedButtons.length === 0 && p6UnlabelledFields.length === 0,
+        JSON.stringify({ fields: p6FieldCount, unnamedButtons: p6UnnamedButtons.slice(0, 5), unlabelledFields: p6UnlabelledFields.slice(0, 5) })
+      )
+      await js(win, `window.__auralis?.go('home')`)
 
       // 11. Persistence: DB file exists and has data
       check('database file exists', existsSync(join(app.getPath('userData'), 'auralis.db')))

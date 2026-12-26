@@ -247,7 +247,7 @@ export function registerIpc(ctx: IpcContext): void {
 
   // ---------------- Playlists ----------------
 
-  ipcMain.handle('playlists:list', () => ctx.library.listPlaylists().map((p) => ctx.library.getPlaylist(p.id)).filter(Boolean))
+  ipcMain.handle('playlists:list', () => ctx.library.listPlaylistsWithSongs())
   ipcMain.handle('playlists:create', (_event, name: string, songIds?: number[]) => ctx.library.createPlaylist(name, Array.isArray(songIds) ? songIds : []))
   ipcMain.handle('playlists:rename', (_event, id: number, name: string, description?: string) => ctx.library.renamePlaylist(id, name, description))
   ipcMain.handle('playlists:remove', (_event, id: number) => ctx.library.deletePlaylist(id))

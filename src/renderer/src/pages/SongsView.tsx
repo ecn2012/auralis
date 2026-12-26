@@ -100,16 +100,16 @@ export function SongsView({
       {toolbar && (
         <div className="mb-4 flex flex-wrap items-center gap-2.5">
           <div className="relative min-w-[200px] flex-1">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-white/30" />
-            <input className="input !pl-10" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filter by title, artist, album, genre…" />
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-white/60" />
+            <input className="input !pl-10" aria-label="Filter songs" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filter by title, artist, album, genre…" />
             {query && (
-              <button className="absolute right-3 top-1/2 -translate-y-1/2 text-white/35 hover:text-white" onClick={() => setQuery('')} aria-label="Clear filter">
+              <button className="absolute right-3 top-1/2 -translate-y-1/2 text-white/60 hover:text-white" onClick={() => setQuery('')} aria-label="Clear filter">
                 <X className="h-4 w-4" />
               </button>
             )}
           </div>
           <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3">
-            <ArrowDownWideNarrow className="h-4 w-4 text-white/35" />
+            <ArrowDownWideNarrow className="h-4 w-4 text-white/60" />
             <select
               className="bg-transparent py-2.5 text-sm text-white/75 outline-none"
               value={activeSort}
@@ -160,6 +160,7 @@ export function SongsView({
           </select>
           <button
             onClick={() => setFavOnly((v) => !v)}
+            aria-pressed={favOnly}
             className={cn('btn-ghost !px-3.5', favOnly && '!border-rose-400/40 !bg-rose-500/15 !text-rose-200')}
             title="Show favourites only"
           >
@@ -169,7 +170,7 @@ export function SongsView({
             <button className="btn-primary !py-2" disabled={!filtered.length} onClick={() => usePlayer.getState().playQueue(filtered, 0)}>
               <Play className="h-4 w-4 fill-current" /> Play
             </button>
-            <button className="btn-ghost !py-2" disabled={!filtered.length} onClick={() => usePlayer.getState().playQueue(filtered, 0, { shuffle: true })} title="Shuffle play">
+            <button className="btn-ghost !py-2" disabled={!filtered.length} onClick={() => usePlayer.getState().playQueue(filtered, 0, { shuffle: true })} title="Shuffle play" aria-label="Shuffle play">
               <Shuffle className="h-4 w-4" />
             </button>
           </div>
@@ -188,7 +189,7 @@ export function SongsView({
         </div>
       ) : (
         <div className="glass overflow-hidden p-2">
-          <div className="hidden grid-cols-[28px_minmax(0,5fr)_minmax(0,3fr)_auto] items-center gap-3 border-b border-white/[0.05] px-3 pb-2 pt-2 text-[10px] font-semibold uppercase tracking-wider text-white/30 md:grid">
+          <div className="hidden grid-cols-[28px_minmax(0,5fr)_minmax(0,3fr)_auto] items-center gap-3 border-b border-white/[0.05] px-3 pb-2 pt-2 text-[10px] font-semibold uppercase tracking-wider text-white/60 md:grid">
             <span>#</span>
             <span>Title</span>
             <span>{showAlbum ? 'Album' : ''}</span>
@@ -199,8 +200,8 @@ export function SongsView({
               <SongRow key={song.id} song={song} index={i} queue={filtered} showAlbum={showAlbum} showArtwork={showArtwork} showIndex={showIndex} playlistId={playlistId} />
             ))}
           </div>
-          {filtered.length > 2000 && <p className="px-4 py-2.5 text-[11px] text-white/30">Showing the first 2000 songs. Use search or filters to narrow the list.</p>}
-          {sourceLabel && <p className="px-4 py-2.5 text-[11px] text-white/30">{sourceLabel}</p>}
+          {filtered.length > 2000 && <p className="px-4 py-2.5 text-[11px] text-white/60">Showing the first 2000 songs. Use search or filters to narrow the list.</p>}
+          {sourceLabel && <p className="px-4 py-2.5 text-[11px] text-white/60">{sourceLabel}</p>}
         </div>
       )}
     </div>

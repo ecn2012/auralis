@@ -15,7 +15,7 @@ export function PageHeader({ title, subtitle, actions, icon: Icon }: { title: st
           {title}
         </motion.h1>
         {subtitle && (
-          <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, delay: 0.06 }} className="mt-1.5 text-sm text-white/45">
+          <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, delay: 0.06 }} className="mt-1.5 text-sm text-white/65">
             {subtitle}
           </motion.p>
         )}
@@ -43,10 +43,10 @@ export function Section({
       <div className="mb-3.5 flex items-end justify-between gap-4">
         <div>
           <h2 className="font-display text-[19px] font-semibold tracking-tight text-white">{title}</h2>
-          {subtitle && <p className="mt-0.5 text-xs text-white/40">{subtitle}</p>}
+          {subtitle && <p className="mt-0.5 text-xs text-white/65">{subtitle}</p>}
         </div>
         {onAction && (
-          <button onClick={onAction} className="group flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-white/45 transition hover:bg-white/[0.05] hover:text-white">
+          <button onClick={onAction} className="group flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-white/65 transition hover:bg-white/[0.05] hover:text-white">
             {actionLabel || 'See all'}
             <ChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
           </button>
@@ -79,9 +79,9 @@ export function StatCard({ label, value, sub, icon: Icon }: { label: string; val
       <div className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full bg-[color:var(--accent-soft)] blur-2xl" />
       <div className="relative flex items-start justify-between">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-white/40">{label}</p>
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-white/65">{label}</p>
           <p className="mt-1.5 font-display text-2xl font-semibold tracking-tight text-white">{value}</p>
-          {sub && <p className="mt-1 text-[11px] text-white/40">{sub}</p>}
+          {sub && <p className="mt-1 text-[11px] text-white/65">{sub}</p>}
         </div>
         {Icon && (
           <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/[0.05]">

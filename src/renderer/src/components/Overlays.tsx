@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
+import { motion } from 'framer-motion'
 import {
   Disc3,
   ExternalLink,
@@ -20,14 +20,13 @@ import {
 } from 'lucide-react'
 import { hasTimestamps } from '@shared/lrc'
 import { SHORTCUTS, comboLabel, effectiveShortcuts } from '@shared/shortcuts'
-import type { Song } from '@shared/types'
 import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
 import { useSettings } from '../store/settings'
 import { useUI } from '../store/ui'
 import { Artwork } from './Artwork'
 import { Modal } from './Modal'
-import { coverSrc, formatTime, platformLabel, pluralize } from '../lib/utils'
+import { coverSrc, platformLabel, pluralize } from '../lib/utils'
 
 // ---------------- Context menu ----------------
 
@@ -43,23 +42,46 @@ interface MenuItem {
 function ContextMenu(): React.JSX.Element {
   const menu = useUI((s) => s.contextMenu)
   const close = (): void => useUI.getState().openContextMenu(null)
+  const menuRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     if (!menu) return
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const entries = (): HTMLButtonElement[] => Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])
+    // Move focus to the first item so the menu can be used from the keyboard.
+    const timer = window.setTimeout(() => entries()[0]?.focus(), 0)
     const onDown = (e: MouseEvent): void => {
       if ((e.target as HTMLElement).closest('[data-context-menu]')) return
       close()
     }
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') close()
+      if (e.key === 'Escape') {
+        close()
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        const list = entries()
+        if (!list.length) return
+        e.preventDefault()
+        const at = list.indexOf(document.activeElement as HTMLButtonElement)
+        const next = e.key === 'ArrowDown' ? (at + 1) % list.length : (at <= 0 ? list.length - 1 : at - 1)
+        list[next].focus()
+      } else if (e.key === 'Home' || e.key === 'End') {
+        const list = entries()
+        if (!list.length) return
+        e.preventDefault()
+        ;(e.key === 'Home' ? list[0] : list[list.length - 1]).focus()
+      } else if (e.key === 'Tab') {
+        close()
+      }
     }
     window.addEventListener('mousedown', onDown)
     window.addEventListener('keydown', onKey)
     window.addEventListener('resize', close)
     return () => {
+      window.clearTimeout(timer)
       window.removeEventListener('mousedown', onDown)
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('resize', close)
+      if (previous && document.contains(previous)) previous.focus()
     }
   }, [menu])
 
@@ -130,7 +152,10 @@ function ContextMenu(): React.JSX.Element {
 
   return (
     <motion.div
+      ref={menuRef}
       data-context-menu
+      role="menu"
+      aria-label="Song actions"
       initial={{ opacity: 0, scale: 0.94, y: -4 }}
       animate={{ opacity: 1, scale: 1, y: 0 }}
       transition={{ duration: 0.13 }}
@@ -141,6 +166,7 @@ function ContextMenu(): React.JSX.Element {
         <div key={item.label}>
           {item.separatorBefore && i > 0 && <div className="mx-2 my-1 h-px bg-white/[0.07]" />}
           <button
+            role="menuitem"
             onClick={() => {
               close()
               item.onClick()
@@ -241,58 +267,62 @@ function MetadataEditorModal(): React.JSX.Element {
       <div className="flex gap-5">
         <div className="w-40 shrink-0">
           {song.source === 'local' && !song.streamOnly && !writeFile && (
-            <p className="mb-2 text-[11px] leading-relaxed text-white/40">Changes stay in the library. The audio file is not touched.</p>
+            <p className="mb-2 text-[11px] leading-relaxed text-white/65">Changes stay in the library. The audio file is not touched.</p>
           )}
           <Artwork src={coverSrc(song)} seed={song.album || song.title} className="aspect-square w-full rounded-2xl shadow-lg" iconClassName="h-10 w-10" />
           <button
             className="btn-ghost mt-3 w-full !py-1.5 !text-xs"
             onClick={async () => {
-              const updated = await window.auralis.library.setCover(song.id)
-              if (updated) {
-                setCoverPath(updated.coverPath)
-                setCoverTouched(true)
-                usePlayer.getState().syncSong(updated)
-                useUI.getState().toast('Artwork updated. Press Save changes to confirm.', 'success')
+              try {
+                const updated = await window.auralis.library.setCover(song.id)
+                if (updated) {
+                  setCoverPath(updated.coverPath)
+                  setCoverTouched(true)
+                  usePlayer.getState().syncSong(updated)
+                  useUI.getState().toast('Artwork updated. Press Save changes to confirm.', 'success')
+                }
+              } catch (err) {
+                useUI.getState().toast((err as Error).message || 'Could not update artwork.', 'error')
               }
             }}
           >
             Change artwork
           </button>
-          <p className="mt-2 text-[11px] leading-relaxed text-white/35">JPG, PNG, WebP or GIF. Stored as a copy in your library.</p>
+          <p className="mt-2 text-[11px] leading-relaxed text-white/60">JPG, PNG, WebP or GIF. Stored as a copy in your library.</p>
         </div>
         <div className="grid flex-1 grid-cols-2 gap-3">
           <div className="col-span-2">
-            <label className="label">Title</label>
-            <input className="input" value={form.title} onChange={set('title')} />
+            <label className="label" htmlFor="meta-title">Title</label>
+            <input id="meta-title" className="input" value={form.title} onChange={set('title')} />
           </div>
           <div>
-            <label className="label">Artist</label>
-            <input className="input" value={form.artist} onChange={set('artist')} />
+            <label className="label" htmlFor="meta-artist">Artist</label>
+            <input id="meta-artist" className="input" value={form.artist} onChange={set('artist')} />
           </div>
           <div>
-            <label className="label">Album artist</label>
-            <input className="input" value={form.albumArtist} onChange={set('albumArtist')} />
+            <label className="label" htmlFor="meta-album-artist">Album artist</label>
+            <input id="meta-album-artist" className="input" value={form.albumArtist} onChange={set('albumArtist')} />
           </div>
           <div>
-            <label className="label">Album</label>
-            <input className="input" value={form.album} onChange={set('album')} />
+            <label className="label" htmlFor="meta-album">Album</label>
+            <input id="meta-album" className="input" value={form.album} onChange={set('album')} />
           </div>
           <div>
-            <label className="label">Genre</label>
-            <input className="input" value={form.genre} onChange={set('genre')} />
+            <label className="label" htmlFor="meta-genre">Genre</label>
+            <input id="meta-genre" className="input" value={form.genre} onChange={set('genre')} />
           </div>
           <div>
-            <label className="label">Release year</label>
-            <input className="input" type="number" value={form.year} onChange={set('year')} placeholder="2026" />
+            <label className="label" htmlFor="meta-year">Release year</label>
+            <input id="meta-year" className="input" type="number" min={0} max={9999} value={form.year} onChange={set('year')} placeholder="2026" />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="label">Track no.</label>
-              <input className="input" type="number" value={form.trackNo} onChange={set('trackNo')} placeholder="1" />
+              <label className="label" htmlFor="meta-track-no">Track no.</label>
+              <input id="meta-track-no" className="input" type="number" min={0} value={form.trackNo} onChange={set('trackNo')} placeholder="1" />
             </div>
             <div>
-              <label className="label">Disc no.</label>
-              <input className="input" type="number" value={form.discNo} onChange={set('discNo')} placeholder="1" />
+              <label className="label" htmlFor="meta-disc-no">Disc no.</label>
+              <input id="meta-disc-no" className="input" type="number" min={0} value={form.discNo} onChange={set('discNo')} placeholder="1" />
             </div>
           </div>
         </div>
@@ -302,7 +332,7 @@ function MetadataEditorModal(): React.JSX.Element {
           <input type="checkbox" className="mt-0.5" checked={writeFile} onChange={(e) => setWriteFile(e.target.checked)} />
           <span>
             <span className="block font-medium text-white/80">Also write these tags into the audio file (optional)</span>
-            <span className="mt-0.5 block text-white/40">Auralis keeps a backup copy first. The audio data is not re-encoded. Leave this off to change the library only.</span>
+            <span className="mt-0.5 block text-white/65">Auralis keeps a backup copy first. The audio data is not re-encoded. Leave this off to change the library only.</span>
           </span>
         </label>
       )}
@@ -369,15 +399,15 @@ function PlaylistFormModal(): React.JSX.Element {
     >
       <div className="space-y-4">
         <div>
-          <label className="label">{form?.mode === 'folder' ? 'Folder name' : 'Playlist name'}</label>
-          <input className="input" autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void submit()} placeholder="e.g. Late night drive" maxLength={80} />
+          <label className="label" htmlFor="playlist-name">{form?.mode === 'folder' ? 'Folder name' : 'Playlist name'}</label>
+          <input id="playlist-name" className="input" autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void submit()} placeholder="e.g. Late night drive" maxLength={80} />
         </div>
         <div>
-          <label className="label">Description (optional)</label>
-          <textarea className="input min-h-[76px]" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What is this playlist for?" maxLength={240} />
+          <label className="label" htmlFor="playlist-description">Description (optional)</label>
+          <textarea id="playlist-description" className="input min-h-[76px]" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What is this playlist for?" maxLength={240} />
         </div>
         {form?.mode === 'create' && (form.songIds?.length ?? 0) > 0 && (
-          <p className="text-xs text-white/45">{pluralize(form.songIds!.length, 'song')} will be added to the new playlist.</p>
+          <p className="text-xs text-white/65">{pluralize(form.songIds!.length, 'song')} will be added to the new playlist.</p>
         )}
       </div>
     </Modal>
@@ -400,7 +430,7 @@ function PlaylistPickerModal(): React.JSX.Element {
   return (
     <Modal open={!!picker} onClose={close} title="Add to playlist" width="max-w-md">
       <div className="space-y-2">
-        {playlists.length === 0 && <p className="py-3 text-sm text-white/45">You have no playlists yet. Create one below.</p>}
+        {playlists.length === 0 && <p className="py-3 text-sm text-white/65">You have no playlists yet. Create one below.</p>}
         {playlists.map((pl) => (
           <button
             key={pl.id}
@@ -410,9 +440,9 @@ function PlaylistPickerModal(): React.JSX.Element {
             <Artwork src={coverSrc(pl) || coverSrc(pl.songs.find((s) => coverSrc(s)) || {})} seed={pl.name} className="h-10 w-10 rounded-lg" iconClassName="h-4 w-4" />
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium text-white/90">{pl.name}</p>
-              <p className="text-xs text-white/40">{pluralize(pl.songs.length, 'song')}</p>
+              <p className="text-xs text-white/65">{pluralize(pl.songs.length, 'song')}</p>
             </div>
-            <Plus className="h-4 w-4 text-white/40" />
+            <Plus className="h-4 w-4 text-white/65" />
           </button>
         ))}
         <button
@@ -491,6 +521,7 @@ function LyricsEditorModal(): React.JSX.Element {
       }
     >
       <textarea
+        aria-label={`Lyrics for ${song.title}`}
         className="input min-h-[320px] font-mono text-[13px] leading-relaxed"
         value={text}
         onChange={(e) => setText(e.target.value)}
@@ -569,7 +600,7 @@ function ShortcutsModal(): React.JSX.Element {
             {map[def.id] ? (
               <kbd className="shrink-0 rounded-lg border border-white/10 bg-black/25 px-2 py-1 text-[11px] font-semibold text-white/70">{comboLabel(map[def.id])}</kbd>
             ) : (
-              <span className="text-[11px] text-white/30">Not set</span>
+              <span className="text-[11px] text-white/60">Not set</span>
             )}
           </div>
         ))}

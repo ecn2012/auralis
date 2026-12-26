@@ -89,7 +89,7 @@ export function EqualizerPanel(): React.JSX.Element {
           </button>
           <div>
             <p className="text-sm font-semibold text-white">10-band equalizer</p>
-            <p className="text-[11px] text-white/40">{enabled ? 'Active on all audio output' : 'Bypassed — audio plays unmodified'}</p>
+            <p className="text-[11px] text-white/65">{enabled ? 'Active on all audio output' : 'Bypassed — audio plays unmodified'}</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -121,7 +121,7 @@ export function EqualizerPanel(): React.JSX.Element {
         <div className="flex items-end justify-between gap-2">
           {bands.map((value, i) => (
             <div key={EQ_FREQUENCIES[i]} className="flex flex-1 flex-col items-center gap-2">
-              <span className="text-[10px] font-semibold tabular-nums text-white/50">{value > 0 ? '+' : ''}{value.toFixed(1)}</span>
+              <span className="text-[10px] font-semibold tabular-nums text-white/65">{value > 0 ? '+' : ''}{value.toFixed(1)}</span>
               <input
                 type="range"
                 className="eq-range"
@@ -136,7 +136,7 @@ export function EqualizerPanel(): React.JSX.Element {
             </div>
           ))}
         </div>
-        <div className="mt-4 flex items-center justify-between border-t border-white/[0.06] pt-3 text-[11px] text-white/35">
+        <div className="mt-4 flex items-center justify-between border-t border-white/[0.06] pt-3 text-[11px] text-white/60">
           <span>Bass</span>
           <span>{EQ_MIN_DB} dB — +{EQ_MAX_DB} dB</span>
           <span>Treble</span>
@@ -144,10 +144,10 @@ export function EqualizerPanel(): React.JSX.Element {
       </div>
 
       <div className="mt-4 flex items-center justify-between gap-3">
-        <p className="text-xs text-white/40">Changes apply immediately while music plays.</p>
+        <p className="text-xs text-white/65">Changes apply immediately while music plays.</p>
         {saveOpen ? (
           <div className="flex items-center gap-2">
-            <input className="input !w-44 !py-1.5 !text-xs" autoFocus value={presetName} onChange={(e) => setPresetName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void saveCustom()} placeholder="Preset name" maxLength={28} />
+            <input className="input !w-44 !py-1.5 !text-xs" autoFocus aria-label="Custom preset name" value={presetName} onChange={(e) => setPresetName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void saveCustom()} placeholder="Preset name" maxLength={28} />
             <button className="btn-primary !px-3 !py-1.5 !text-xs" onClick={() => void saveCustom()} disabled={!presetName.trim()}>
               Save
             </button>
@@ -169,7 +169,7 @@ export function EqualizerModal(): React.JSX.Element {
   const open = useUI((s) => s.eqOpen)
   const close = (): void => useUI.getState().setPanel('eqOpen', false)
   return (
-    <Modal open={open} onClose={close} title={<span className="flex items-center gap-2"><SlidersHorizontal className="h-5 w-5 text-[color:var(--accent)]" /> Equalizer</span>} subtitle="Shape the sound of everything you play" width="max-w-3xl">
+    <Modal open={open} onClose={close} title={<span className="flex items-center gap-2"><SlidersHorizontal className="h-5 w-5 text-[color:var(--accent)]" aria-hidden="true" /> Equalizer</span>} subtitle="Shape the sound of everything you play" width="max-w-3xl">
       <EqualizerPanel />
     </Modal>
   )

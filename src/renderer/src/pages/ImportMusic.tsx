@@ -5,7 +5,6 @@ import type { ExternalContent } from '@shared/types'
 import { detectUrl, PLATFORM_NAMES } from '@shared/url-detect'
 import { useUI } from '../store/ui'
 import { usePlatforms } from '../store/features'
-import { usePlayer } from '../store/player'
 import { PageHeader, InfoNote } from '../components/Page'
 import { Artwork } from '../components/Artwork'
 import { formatTime, platformColor, platformLabel, pluralize } from '../lib/utils'
@@ -109,11 +108,12 @@ export function ImportMusicPage(): React.JSX.Element {
       <div className="glass relative mb-5 overflow-hidden p-6">
         <div className="pointer-events-none absolute -right-24 -top-28 h-72 w-72 rounded-full bg-[radial-gradient(circle,rgba(var(--accent-rgb),0.38),transparent_65%)] blur-2xl" />
         <div className="relative">
-          <label className="label mb-2">Music link</label>
+          <label className="label mb-2" htmlFor="import-url">Music link</label>
           <div className="flex flex-wrap gap-2.5">
             <div className="relative min-w-[260px] flex-1">
-              <Link2 className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-white/30" />
+              <Link2 className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-white/60" />
               <input
+                id="import-url"
                 ref={inputRef}
                 className="input !rounded-2xl !py-3.5 !pl-11 !text-[15px]"
                 value={url}
@@ -139,7 +139,7 @@ export function ImportMusicPage(): React.JSX.Element {
           {/* Live detection */}
           <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
             {url.trim() === '' ? (
-              <span className="text-white/35">Platform detection happens instantly as you type.</span>
+              <span className="text-white/60">Platform detection happens instantly as you type.</span>
             ) : known ? (
               <motion.span initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="chip !border-transparent !py-1" style={{ color: platformColor(detection.platform), backgroundColor: `${platformColor(detection.platform)}1a` }}>
                 <CheckCircle2 className="h-3.5 w-3.5" /> Detected: {PLATFORM_NAMES[detection.platform]} · {detection.type}
@@ -150,12 +150,12 @@ export function ImportMusicPage(): React.JSX.Element {
               </span>
             )}
             {known && detection.platform !== 'direct' && detection.platform !== 'audiomack' && !connected && (
-              <span className="text-white/40">Public link: full playlist import needs a connected account.</span>
+              <span className="text-white/65">Public link: full playlist import needs a connected account.</span>
             )}
           </div>
 
           <div className="mt-5 flex flex-wrap items-center gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-white/30">Try a sample</span>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-white/60">Try a sample</span>
             {SAMPLES.map((s) => (
               <button key={s.label} onClick={() => void inspect(s.url)} className="rounded-full border border-white/[0.08] bg-white/[0.03] px-3 py-1 text-[11px] text-white/55 transition hover:border-white/20 hover:text-white">
                 {s.label}
@@ -168,11 +168,11 @@ export function ImportMusicPage(): React.JSX.Element {
       {/* Error */}
       <AnimatePresence>
         {error && (
-          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="mb-5 flex items-start gap-3 rounded-2xl border border-rose-500/25 bg-rose-950/40 px-4 py-3.5 text-sm text-rose-200">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <motion.div role="alert" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="mb-5 flex items-start gap-3 rounded-2xl border border-rose-500/25 bg-rose-950/40 px-4 py-3.5 text-sm text-rose-200">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <div>
               <p className="font-medium">Could not load this link</p>
-              <p className="mt-0.5 text-xs text-rose-200/70">{error}</p>
+              <p className="mt-0.5 text-xs text-rose-100/90">{error}</p>
             </div>
           </motion.div>
         )}
@@ -211,7 +211,7 @@ export function ImportMusicPage(): React.JSX.Element {
                 </div>
                 <h2 className="mt-3 font-display text-[24px] font-semibold leading-tight text-white">{content.title}</h2>
                 {content.authorName && <p className="mt-1 text-sm text-white/55">{content.authorName}</p>}
-                {content.description && <p className="mt-1 text-xs text-white/40">{content.description}</p>}
+                {content.description && <p className="mt-1 text-xs text-white/65">{content.description}</p>}
 
                 <div className="mt-4 flex flex-wrap items-center gap-2.5">
                   {content.importable && !added && (
@@ -254,24 +254,24 @@ export function ImportMusicPage(): React.JSX.Element {
 
             {content.tracks.length > 0 && (
               <div className="border-t border-white/[0.06] p-3">
-                <p className="px-2 pb-2 pt-1 text-[11px] font-semibold uppercase tracking-wider text-white/35">Tracks in this {content.type}</p>
+                <p className="px-2 pb-2 pt-1 text-[11px] font-semibold uppercase tracking-wider text-white/60">Tracks in this {content.type}</p>
                 <div className="max-h-[320px] space-y-0.5 overflow-y-auto">
                   {content.tracks.slice(0, 100).map((t, i) => (
                     <div key={`${t.externalId}-${i}`} className="flex items-center gap-3 rounded-xl px-2.5 py-2 transition hover:bg-white/[0.04]">
-                      <span className="w-6 text-right text-xs tabular-nums text-white/30">{i + 1}</span>
+                      <span className="w-6 text-right text-xs tabular-nums text-white/60">{i + 1}</span>
                       <Artwork src={t.artworkUrl} seed={t.title} className="h-9 w-9 rounded-md" iconClassName="h-3.5 w-3.5" />
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-[13px] font-medium text-white/85">{t.title}</p>
-                        <p className="truncate text-[11px] text-white/40">{t.artist}</p>
+                        <p className="truncate text-[11px] text-white/65">{t.artist}</p>
                       </div>
-                      {t.duration > 0 && <span className="text-[11px] tabular-nums text-white/35">{formatTime(t.duration)}</span>}
-                      <button className="icon-btn h-7 w-7" onClick={() => t.externalUrl && void window.auralis.app.openExternal(t.externalUrl)} title={`Open on ${platformName}`}>
+                      {t.duration > 0 && <span className="text-[11px] tabular-nums text-white/60">{formatTime(t.duration)}</span>}
+                      <button className="icon-btn h-7 w-7" onClick={() => t.externalUrl && void window.auralis.app.openExternal(t.externalUrl)} title={`Open on ${platformName}`} aria-label={`Open ${t.title} on ${platformName}`}>
                         <ExternalLink className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   ))}
                 </div>
-                {content.tracks.length > 100 && <p className="px-3 py-2 text-[11px] text-white/35">Showing the first 100 of {content.tracks.length} tracks. All tracks are added when you import.</p>}
+                {content.tracks.length > 100 && <p className="px-3 py-2 text-[11px] text-white/60">Showing the first 100 of {content.tracks.length} tracks. All tracks are added when you import.</p>}
               </div>
             )}
           </motion.div>

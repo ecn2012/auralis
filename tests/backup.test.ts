@@ -6,7 +6,7 @@ import { basename, join } from 'node:path'
 import { openDb, openDbDetailed, SCHEMA_VERSION, type Db } from '../src/main/db'
 import { SettingStore, loadSettings } from '../src/main/settings'
 import { HistoryManager } from '../src/main/history'
-import { BackupManager } from '../src/main/backup'
+import { BackupManager, isProtectedRestorePath } from '../src/main/backup'
 import {
   BACKUP_CATEGORIES,
   BACKUP_EXTENSION,
@@ -1495,5 +1495,60 @@ describe('Phase 5 hardening and safety', () => {
     expect(envB.settings.current.theme).toBe('ember')
     expect(envB.db.all('SELECT * FROM songs')).toHaveLength(2)
     expect(readdirSync(envB.recovery)).toEqual([])
+  })
+})
+
+describe('Phase 6 restore path protection', () => {
+  const roots = {
+    windows: 'C:\\Windows',
+    programFiles: 'C:\\Program Files',
+    programFilesX86: 'C:\\Program Files (x86)',
+    programData: 'C:\\ProgramData',
+    appData: 'C:\\Users\\Me\\AppData\\Roaming',
+    localAppData: 'C:\\Users\\Me\\AppData\\Local'
+  }
+
+  it('marks system folders, startup folders and relative paths as protected', () => {
+    expect(isProtectedRestorePath('C:\\Windows\\System32\\evil.wav', roots)).toBe(true)
+    expect(isProtectedRestorePath('C:\\Windows\\Media\\tone.wav', roots)).toBe(true)
+    expect(isProtectedRestorePath('C:\\Program Files\\Auralis\\evil.wav', roots)).toBe(true)
+    expect(isProtectedRestorePath('C:\\Program Files (x86)\\Vendor\\evil.wav', roots)).toBe(true)
+    expect(isProtectedRestorePath('C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\StartUp\\evil.wav', roots)).toBe(true)
+    expect(isProtectedRestorePath('C:\\Users\\Me\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\evil.wav', roots)).toBe(true)
+    expect(isProtectedRestorePath('C:\\Users\\Me\\AppData\\Local\\Microsoft\\Windows\\evil.wav', roots)).toBe(true)
+    expect(isProtectedRestorePath('Music\\Song.wav', roots)).toBe(true)
+    expect(isProtectedRestorePath('', roots)).toBe(true)
+    expect(isProtectedRestorePath('C:\\Users\\Me\\Music\\Song.wav', roots)).toBe(false)
+    expect(isProtectedRestorePath('D:\\Library\\Song.flac', roots)).toBe(false)
+    expect(isProtectedRestorePath('C:\\Windows10\\Song.wav', roots)).toBe(false)
+  })
+
+  it('skips restoring a music file that targets a system folder and warns instead', async () => {
+    const envA = await makeEnv('protect-src')
+    const fakeWindows = join(envA.root, 'FakeWindows')
+    const systemDir = join(fakeWindows, 'System32')
+    const systemTarget = join(systemDir, 'evil.wav')
+    mkdirSync(systemDir, { recursive: true })
+    writeFileSync(systemTarget, 'RIFF-PROTECTED')
+    seedSong(envA.db, 1, { path: systemTarget, title: 'Protected' })
+    const created = envA.manager.createBackup({ includeMusic: true })
+    expect(created.ok, created.error).toBe(true)
+    rmSync(systemTarget)
+
+    const envB = await makeEnv('protect-dst')
+    const previous = process.env.SystemRoot
+    process.env.SystemRoot = fakeWindows
+    try {
+      const res = await envB.manager.restoreBackup(created.path!, 'replace')
+      expect(res.ok, res.error).toBe(true)
+      expect(res.counts.musicFilesRestored).toBe(0)
+      expect(res.warnings.some((w) => /protected system location/i.test(w))).toBe(true)
+      expect(existsSync(systemTarget)).toBe(false)
+      const row = envB.db.get<{ path: string }>('SELECT path FROM songs WHERE title = ?', ['Protected'])
+      expect(row?.path).toBe(systemTarget)
+    } finally {
+      if (previous === undefined) delete process.env.SystemRoot
+      else process.env.SystemRoot = previous
+    }
   })
 })

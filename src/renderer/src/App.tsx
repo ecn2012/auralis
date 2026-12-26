@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion'
 import { UploadCloud } from 'lucide-react'
 import { isAudioFile } from '@shared/url-detect'
 import { effectiveShortcuts, matchShortcut } from '@shared/shortcuts'
 import { retimeLine } from '@shared/lrc'
 import type { Song } from '@shared/types'
 import { useUI } from './store/ui'
-import { useSettings } from './store/settings'
+import { computeMotionReduced, useSettings } from './store/settings'
 import { initLibrarySubscriptions, useLibrary } from './store/library'
 import { usePlayer } from './store/player'
 import {
@@ -17,8 +17,7 @@ import {
   useAppInfo,
   useAuth,
   useDownloads,
-  usePlatforms,
-  useSync
+  usePlatforms
 } from './store/features'
 import { Sidebar } from './components/Sidebar'
 import { TitleBar } from './components/TitleBar'
@@ -120,6 +119,7 @@ export default function App(): React.JSX.Element {
   const [showSplash, setShowSplash] = useState(true)
   const [booted, setBooted] = useState(false)
   const [dragging, setDragging] = useState(false)
+  const reduceMotion = useSettings((s) => computeMotionReduced(s.settings))
   const route = useUI((s) => s.route)
   const current = usePlayer((s) => s.current)
   const isPlaying = usePlayer((s) => s.isPlaying)
@@ -586,7 +586,7 @@ export default function App(): React.JSX.Element {
   const { key, element } = renderRoute(route)
 
   return (
-    <>
+    <MotionConfig reducedMotion={reduceMotion ? 'always' : 'never'}>
       <AnimatePresence>{showSplash && <Splash onDone={() => setShowSplash(false)} />}</AnimatePresence>
 
       <div className="relative flex h-full flex-col overflow-hidden">
@@ -644,6 +644,6 @@ export default function App(): React.JSX.Element {
           </motion.div>
         )}
       </AnimatePresence>
-    </>
+    </MotionConfig>
   )
 }

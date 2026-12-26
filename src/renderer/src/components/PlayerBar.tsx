@@ -55,6 +55,8 @@ function SleepTimerPopover({ onClose }: { onClose: () => void }): React.JSX.Elem
   const secs = Math.floor((remaining % 60000) / 1000)
   return (
     <motion.div
+      role="dialog"
+      aria-label="Sleep timer"
       initial={{ opacity: 0, y: 10, scale: 0.96 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: 8, scale: 0.97 }}
@@ -62,8 +64,8 @@ function SleepTimerPopover({ onClose }: { onClose: () => void }): React.JSX.Elem
       className="absolute bottom-[calc(100%+14px)] right-0 z-50 w-64 rounded-2xl border border-white/10 bg-[#130e2b]/95 p-3 shadow-panel backdrop-blur-2xl"
     >
       <div className="mb-2 flex items-center justify-between px-1">
-        <p className="text-xs font-semibold uppercase tracking-wider text-white/50">Sleep timer</p>
-        <button className="text-white/40 hover:text-white" onClick={onClose} aria-label="Close sleep timer">
+        <p className="text-xs font-semibold uppercase tracking-wider text-white/65">Sleep timer</p>
+        <button className="text-white/65 hover:text-white" onClick={onClose} aria-label="Close sleep timer">
           <X className="h-3.5 w-3.5" />
         </button>
       </div>
@@ -139,7 +141,7 @@ function PlayerProgress({ fallbackDuration, disabled }: { fallbackDuration: numb
   }
   return (
     <div className="flex w-full items-center gap-2.5">
-      <span className="w-9 text-right text-[11px] tabular-nums text-white/45">{formatTime(shownTime)}</span>
+      <span className="w-9 text-right text-[11px] tabular-nums text-white/65">{formatTime(shownTime)}</span>
       <div className="relative flex-1">
         <input
           type="range"
@@ -154,9 +156,10 @@ function PlayerProgress({ fallbackDuration, disabled }: { fallbackDuration: numb
           onPointerUp={commit}
           onKeyUp={commit}
           aria-label="Playback position"
+          aria-valuetext={`${formatTime(shownTime)} of ${formatTime(dur)}`}
         />
       </div>
-      <span className="w-11 text-left text-[11px] tabular-nums text-white/45" title={showRemaining ? "Time remaining" : "Total duration"}>
+      <span className="w-11 text-left text-[11px] tabular-nums text-white/65" title={showRemaining ? "Time remaining" : "Total duration"}>
         {showRemaining ? "-" + formatTime(remainingTime(shownTime, dur)) : formatTime(dur)}
       </span>
     </div>
@@ -221,8 +224,18 @@ export function PlayerBar(): React.JSX.Element {
     const onDown = (e: MouseEvent): void => {
       if (sleepRef.current && !sleepRef.current.contains(e.target as Node)) setSleepOpen(false)
     }
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        setSleepOpen(false)
+      }
+    }
     window.addEventListener('mousedown', onDown)
-    return () => window.removeEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      window.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey, true)
+    }
   }, [sleepOpen])
 
   useEffect(() => {
@@ -289,9 +302,9 @@ export function PlayerBar(): React.JSX.Element {
             exit={{ opacity: 0, y: 8, height: 0 }}
             className="mb-2 overflow-hidden"
           >
-            <div className="flex items-center gap-2 rounded-xl border border-rose-500/25 bg-rose-950/60 px-4 py-2 text-xs text-rose-200 backdrop-blur-xl">
+            <div role="alert" className="flex items-center gap-2 rounded-xl border border-rose-500/25 bg-rose-950/60 px-4 py-2 text-xs text-rose-200 backdrop-blur-xl">
               <span className="flex-1">{error}</span>
-              <button className="text-rose-300/70 hover:text-white" onClick={() => usePlayer.setState({ error: null })}>
+              <button className="text-rose-200 hover:text-white" onClick={() => usePlayer.setState({ error: null })} aria-label="Dismiss playback error">
                 <X className="h-3.5 w-3.5" />
               </button>
             </div>
@@ -304,7 +317,7 @@ export function PlayerBar(): React.JSX.Element {
 
         {/* Track info */}
         <div className="flex min-w-0 flex-1 items-center gap-3.5">
-          <button onClick={openNowPlaying} disabled={!song} className="group relative shrink-0 disabled:cursor-default" title="Open now playing">
+          <button onClick={openNowPlaying} disabled={!song} className="group relative shrink-0 disabled:cursor-default" title="Open now playing" aria-label="Open Now Playing">
             <Artwork src={cover} seed={song?.album || song?.title || 'auralis'} className="h-[58px] w-[58px] rounded-2xl shadow-lg transition-transform duration-300 group-hover:scale-[1.04]" />
             <span className="absolute inset-0 flex items-center justify-center rounded-2xl bg-black/40 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
               <Maximize2 className="h-4 w-4 text-white" />
@@ -319,7 +332,7 @@ export function PlayerBar(): React.JSX.Element {
                   </p>
                   {song.source === 'platform' && <span className="chip shrink-0 !py-0.5 !text-[10px]">{platformLabel(song.platform)}</span>}
                 </div>
-                <p className="mt-0.5 truncate text-xs text-white/50" title={`${song.artist}${song.album ? ` · ${song.album}` : ''}`}>
+                <p className="mt-0.5 truncate text-xs text-white/65" title={`${song.artist}${song.album ? ` · ${song.album}` : ''}`}>
                   {song.artist}
                   {song.album ? ` · ${song.album}` : ''}
                 </p>
@@ -327,12 +340,12 @@ export function PlayerBar(): React.JSX.Element {
             ) : (
               <>
                 <p className="text-sm font-semibold text-white/70">Nothing playing</p>
-                <p className="mt-0.5 text-xs text-white/35">Pick a song from your library to start listening.</p>
+                <p className="mt-0.5 text-xs text-white/60">Pick a song from your library to start listening.</p>
               </>
             )}
           </div>
           {song && (
-            <motion.button whileTap={{ scale: 0.8 }} onClick={toggleFavorite} className={cn('icon-btn h-8 w-8 shrink-0', song.favorite && 'text-rose-400 hover:text-rose-300')} title="Favourite">
+            <motion.button whileTap={{ scale: 0.8 }} onClick={toggleFavorite} className={cn('icon-btn h-8 w-8 shrink-0', song.favorite && 'text-rose-400 hover:text-rose-300')} title={song.favorite ? 'Remove from favourites (F)' : 'Add to favourites (F)'} aria-label={song.favorite ? 'Remove from favourites' : 'Add to favourites'} aria-pressed={song.favorite}>
               <Heart className={cn('h-[18px] w-[18px]', song.favorite && 'fill-current')} />
             </motion.button>
           )}
@@ -345,11 +358,12 @@ export function PlayerBar(): React.JSX.Element {
               onClick={toggleShuffle}
               className={cn('icon-btn h-9 w-9', shuffle && 'text-[color:var(--accent)] hover:text-[color:var(--accent)]')}
               title={shuffle ? 'Shuffle on' : 'Shuffle off'}
+              aria-label="Shuffle"
               aria-pressed={shuffle}
             >
               <Shuffle className="h-[17px] w-[17px]" />
             </button>
-            <button onClick={() => prev()} disabled={!song} className="icon-btn h-10 w-10" title="Previous (Ctrl + Left)">
+            <button onClick={() => prev()} disabled={!song} className="icon-btn h-10 w-10" title="Previous (Ctrl + Left)" aria-label="Previous track">
               <SkipBack className="h-5 w-5 fill-current" />
             </button>
             <motion.button
@@ -359,6 +373,7 @@ export function PlayerBar(): React.JSX.Element {
               disabled={!song}
               className="relative flex h-12 w-12 items-center justify-center rounded-full text-white shadow-glow accent-gradient disabled:opacity-40 disabled:shadow-none"
               title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
+              aria-label={isPlaying ? 'Pause' : 'Play'}
             >
               {loading ? (
                 <Loader2 className="h-5 w-5 animate-spin" />
@@ -377,13 +392,14 @@ export function PlayerBar(): React.JSX.Element {
                 </AnimatePresence>
               )}
             </motion.button>
-            <button onClick={() => next()} disabled={!song} className="icon-btn h-10 w-10" title="Next (Ctrl + Right)">
+            <button onClick={() => next()} disabled={!song} className="icon-btn h-10 w-10" title="Next (Ctrl + Right)" aria-label="Next track">
               <SkipForward className="h-5 w-5 fill-current" />
             </button>
             <button
               onClick={cycleRepeat}
               className={cn('icon-btn h-9 w-9', repeat !== 'off' && 'text-[color:var(--accent)] hover:text-[color:var(--accent)]')}
               title={repeat === 'off' ? 'Repeat off' : repeat === 'all' ? 'Repeat all' : 'Repeat one'}
+              aria-label="Repeat"
               aria-pressed={repeat !== 'off'}
             >
               {repeat === 'one' ? <Repeat1 className="h-[17px] w-[17px]" /> : <Repeat className="h-[17px] w-[17px]" />}
@@ -405,7 +421,7 @@ export function PlayerBar(): React.JSX.Element {
             <Mic2 className="h-[18px] w-[18px]" />
           </button>
           <button
-            className={cn('icon-btn', showVisualizer ? 'text-[color:var(--accent)]' : 'text-white/35')}
+            className={cn('icon-btn', showVisualizer ? 'text-[color:var(--accent)]' : 'text-white/60')}
             onClick={() => {
               void useSettings.getState().update({ showVisualizer: !showVisualizer })
               useUI.getState().toast(showVisualizer ? 'Visualiser hidden.' : 'Visualiser shown.', 'info')
@@ -419,10 +435,10 @@ export function PlayerBar(): React.JSX.Element {
           <button className={cn('icon-btn', eqOpen && 'text-[color:var(--accent)]')} onClick={() => setPanel('eqOpen', true)} title="Equaliser (E)" aria-label="Open equaliser">
             <SlidersHorizontal className="h-[18px] w-[18px]" />
           </button>
-          <button className={cn('icon-btn', queueOpen && 'bg-white/[0.08] text-[color:var(--accent)]')} onClick={openQueue} title="Queue (Q)">
+          <button className={cn('icon-btn', queueOpen && 'bg-white/[0.08] text-[color:var(--accent)]')} onClick={openQueue} title="Queue (Q)" aria-label="Play queue" aria-pressed={queueOpen}>
             <ListMusic className="h-[18px] w-[18px]" />
           </button>
-          <button className="icon-btn" onClick={() => window.auralis.mini.open()} title="Mini player">
+          <button className="icon-btn" onClick={() => window.auralis.mini.open()} title="Mini player" aria-label="Open mini player">
             <PictureInPicture2 className="h-[18px] w-[18px]" />
           </button>
           <div className="relative" ref={sleepRef}>
@@ -430,6 +446,9 @@ export function PlayerBar(): React.JSX.Element {
               className={cn('icon-btn', sleepActive && 'text-[color:var(--accent)]')}
               onClick={() => setSleepOpen((v) => !v)}
               title={sleepTitle}
+              aria-label={sleepTitle}
+              aria-haspopup="dialog"
+              aria-expanded={sleepOpen}
             >
               <Timer className="h-[18px] w-[18px]" />
             </button>
@@ -458,7 +477,7 @@ export function PlayerBar(): React.JSX.Element {
                   aria-label="Audio output device"
                   className="absolute bottom-[calc(100%+14px)] right-0 z-50 w-64 rounded-2xl border border-white/10 bg-[#130e2b]/95 p-3 shadow-panel backdrop-blur-2xl"
                 >
-                  <p className="mb-2 px-1 text-xs font-semibold uppercase tracking-wider text-white/50">Audio output</p>
+                  <p className="mb-2 px-1 text-xs font-semibold uppercase tracking-wider text-white/65">Audio output</p>
                   {!outputSupported ? (
                     <p className="rounded-xl border border-white/[0.07] bg-white/[0.03] px-3 py-2 text-xs leading-relaxed text-white/55">
                       This build does not allow choosing an output device. Audio plays on the system default device.
@@ -481,13 +500,13 @@ export function PlayerBar(): React.JSX.Element {
                         </button>
                       ))}
                       {outputs.length === 0 && (
-                        <p className="px-2 py-1.5 text-[11px] leading-relaxed text-white/40">
+                        <p className="px-2 py-1.5 text-[11px] leading-relaxed text-white/65">
                           No other output devices were found. Audio uses the system default device.
                         </p>
                       )}
                     </div>
                   )}
-                  <p className="mt-2 px-1 text-[10.5px] leading-relaxed text-white/35">
+                  <p className="mt-2 px-1 text-[10.5px] leading-relaxed text-white/60">
                     Windows can hide device names until Auralis may use audio devices. Unnamed devices get numbered names.
                   </p>
                 </motion.div>

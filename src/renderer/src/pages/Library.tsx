@@ -70,7 +70,7 @@ export function LibraryPage(): React.JSX.Element {
               onClick={() => setTab(t.id)}
               className={cn(
                 'relative rounded-xl px-3.5 py-1.5 text-[13px] font-medium transition-all duration-200',
-                tab === t.id ? 'bg-[color:var(--accent-soft)] text-white shadow-glow-sm' : 'text-white/45 hover:text-white'
+                tab === t.id ? 'bg-[color:var(--accent-soft)] text-white shadow-glow-sm' : 'text-white/65 hover:text-white'
               )}
             >
               {t.label}
@@ -83,7 +83,7 @@ export function LibraryPage(): React.JSX.Element {
               <button
                 key={s}
                 onClick={() => setSource(s)}
-                className={cn('rounded-xl px-3 py-1.5 font-medium capitalize transition', source === s ? 'bg-white/[0.09] text-white' : 'text-white/40 hover:text-white/80')}
+                className={cn('rounded-xl px-3 py-1.5 font-medium capitalize transition', source === s ? 'bg-white/[0.09] text-white' : 'text-white/65 hover:text-white/80')}
               >
                 {s === 'all' ? 'Everything' : s === 'local' ? 'Local' : 'Online'}
               </button>

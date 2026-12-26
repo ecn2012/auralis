@@ -87,7 +87,7 @@ export function Visualizer({ style = 'bars', active = false, className, height =
         return
       }
 
-      const idle = (i: number, n: number): number => {
+      const idle = (i: number): number => {
         if (reduced) return 0.25
         return (Math.sin(t * 1.6 + i * 0.35) * 0.5 + 0.5) * (0.35 + 0.25 * Math.sin(t * 0.7 + i * 0.12))
       }
@@ -111,7 +111,7 @@ export function Visualizer({ style = 'bars', active = false, className, height =
             v = (freq[idx] ?? 0) / 255
             v = Math.pow(v, 1.35)
           } else {
-            v = idle(i, count) * 0.55
+            v = idle(i) * 0.55
           }
           const prev = peaks[i] ?? 0
           const peak = Math.max(v, prev - 0.012)
@@ -156,7 +156,7 @@ export function Visualizer({ style = 'bars', active = false, className, height =
             const idx = Math.floor(Math.pow(i / count, 1.5) * 140) + 2
             v = Math.pow((freq[idx] ?? 0) / 255, 1.3)
           } else {
-            v = idle(i, count) * 0.6
+            v = idle(i) * 0.6
           }
           const half = Math.max(2, v * (heightPx / 2 - 6))
           const x = i * barW + barW * 0.16
@@ -174,7 +174,7 @@ export function Visualizer({ style = 'bars', active = false, className, height =
         const base = Math.max(8, Math.min(width, heightPx) * 0.18)
         const dots = 64
         const span = Math.max(8, Math.min(width, heightPx) * 0.22)
-        const bass = gotFreq ? (freq[4] ?? 0) / 255 : idle(0, 1) * 0.5
+        const bass = gotFreq ? (freq[4] ?? 0) / 255 : idle(0) * 0.5
         ctx.beginPath()
         ctx.arc(cx, cy, base * (0.82 + bass * 0.35), 0, Math.PI * 2)
         ctx.fillStyle = `rgba(${r},${g},${b},0.12)`
@@ -185,7 +185,7 @@ export function Visualizer({ style = 'bars', active = false, className, height =
             const idx = Math.floor(Math.pow(i / dots, 1.3) * 120) + 2
             v = Math.pow((freq[idx] ?? 0) / 255, 1.25)
           } else {
-            v = idle(i, dots) * 0.5
+            v = idle(i) * 0.5
           }
           const angle = (i / dots) * Math.PI * 2 + (reduced ? 0 : t * 0.12)
           const dist = base + (gotFreq ? Math.sin(t * 2 + i) * 2 : 0) + v * span
@@ -239,7 +239,7 @@ export function Visualizer({ style = 'bars', active = false, className, height =
             const idx = Math.floor(Math.pow(i / bars, 1.2) * 80) + 2
             v = Math.pow((freq[idx] ?? 0) / 255, 1.3)
           } else {
-            v = idle(i, bars) * 0.5
+            v = idle(i) * 0.5
           }
           const len = 4 + v * Math.min(width, heightPx) * 0.2
           const x1 = cx + Math.cos(angle) * radius

@@ -113,7 +113,7 @@ button {
     background: linear-gradient(135deg, var(--accent), rgba(var(--accent-rgb), 0.65));
   }
   .btn-ghost {
-    @apply btn border border-white/10 bg-white/[0.04] text-white/80 hover:border-white/20 hover:bg-white/[0.08] hover:text-white active:scale-[0.97];
+    @apply btn border border-white/20 bg-white/[0.04] text-white/80 hover:border-white/30 hover:bg-white/[0.08] hover:text-white active:scale-[0.97];
   }
   .btn-danger {
     @apply btn border border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 active:scale-[0.97];
@@ -122,10 +122,10 @@ button {
     @apply inline-flex h-9 w-9 items-center justify-center rounded-xl text-white/60 transition-all duration-200 hover:bg-white/[0.08] hover:text-white active:scale-90 disabled:opacity-30 disabled:hover:bg-transparent;
   }
   .input {
-    @apply w-full rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm text-white placeholder-white/30 outline-none transition-all duration-200 focus:border-[color:var(--accent)] focus:bg-white/[0.06] focus:ring-2 focus:ring-[color:var(--accent-soft)];
+    @apply w-full rounded-xl border border-white/20 bg-white/[0.04] px-4 py-2.5 text-sm text-white placeholder-white/55 outline-none transition-all duration-200 focus:border-[color:var(--accent)] focus:bg-white/[0.06] focus:ring-2 focus:ring-[color:var(--accent-soft)];
   }
   .label {
-    @apply mb-1.5 block text-xs font-semibold uppercase tracking-wider text-white/45;
+    @apply mb-1.5 block text-xs font-semibold uppercase tracking-wider text-white/65;
   }
   .chip {
     @apply inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-1 text-[11px] font-medium text-white/70;
@@ -297,7 +297,11 @@ input[type='range'].eq-range::-webkit-slider-thumb {
 button:focus-visible,
 a:focus-visible,
 [role='button']:focus-visible,
+[role='tab']:focus-visible,
+[role='menuitem']:focus-visible,
+summary:focus-visible,
 select:focus-visible,
+textarea:focus-visible,
 input[type='checkbox']:focus-visible {
   outline: 2px solid rgba(var(--accent-rgb), 0.9);
   outline-offset: 2px;
@@ -314,6 +318,11 @@ input[type='range']:focus-visible {
   box-shadow: 0 0 0 4px rgba(var(--accent-rgb), 0.22);
 }
 
+/* Hover-revealed row actions stay visible while keyboard focus is inside the row. */
+.group:focus-within [class*='group-hover:opacity-100'] {
+  opacity: 1;
+}
+
 /* ---------- Reduced motion ---------- */
 html[data-reduced-motion='true'] *,
 html[data-reduced-motion='true'] *::before,
@@ -322,6 +331,25 @@ html[data-reduced-motion='true'] *::after {
   animation-iteration-count: 1 !important;
   transition-duration: 0.001ms !important;
   scroll-behavior: auto !important;
+}
+html[data-reduced-motion='true'] .skeleton,
+html[data-reduced-motion='true'] .eq-bars span {
+  animation: none !important;
+}
+/* OS preference applies when the user has not chosen "Never" in Settings. */
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-reduced-motion='false']) *,
+  html:not([data-reduced-motion='false']) *::before,
+  html:not([data-reduced-motion='false']) *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  html:not([data-reduced-motion='false']) .skeleton,
+  html:not([data-reduced-motion='false']) .eq-bars span {
+    animation: none !important;
+  }
 }
 
 textarea {

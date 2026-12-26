@@ -125,7 +125,7 @@ export function Splash({ onDone }: { onDone: () => void }): React.JSX.Element {
         AURALIS
       </motion.h1>
       <motion.p
-        className="mt-2 text-[13px] font-medium uppercase tracking-[0.34em] text-white/40"
+        className="mt-2 text-[13px] font-medium uppercase tracking-[0.34em] text-white/65"
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.8, delay: 0.55 }}
@@ -146,7 +146,7 @@ export function Splash({ onDone }: { onDone: () => void }): React.JSX.Element {
             style={{ width: `${Math.round(progress * 100)}%`, background: 'linear-gradient(90deg, #8b5cf6, #c084fc, #60a5fa)', boxShadow: '0 0 14px rgba(139,92,246,0.9)' }}
           />
         </div>
-        <div className="mt-3 flex items-center justify-between text-[11px] font-medium uppercase tracking-[0.18em] text-white/40">
+        <div className="mt-3 flex items-center justify-between text-[11px] font-medium uppercase tracking-[0.18em] text-white/65">
           <span>{step}…</span>
           <span className="tabular-nums text-white/60">{Math.round(progress * 100)}%</span>
         </div>

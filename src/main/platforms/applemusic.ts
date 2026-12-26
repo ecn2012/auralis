@@ -1,5 +1,4 @@
 import type { ExternalContent, ExternalTrack } from '../../shared/types'
-import type { UrlDetection } from '../../shared/url-detect'
 import { baseContent, fetchJson, streamOnlyNote, type PlatformAdapter } from './types'
 
 function developerToken(): string {

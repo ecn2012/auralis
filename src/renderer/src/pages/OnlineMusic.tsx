@@ -74,13 +74,13 @@ export function OnlineMusicPage(): React.JSX.Element {
           {onlineSongs.length > 0 && (
             <section>
               <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
-                <h2 className="font-display text-[19px] font-semibold text-white">Imported tracks <span className="ml-1 text-sm font-normal text-white/35">{pluralize(onlineSongs.length, 'song')}</span></h2>
+                <h2 className="font-display text-[19px] font-semibold text-white">Imported tracks <span className="ml-1 text-sm font-normal text-white/60">{pluralize(onlineSongs.length, 'song')}</span></h2>
                 <div className="flex gap-1 rounded-2xl border border-white/[0.07] bg-white/[0.03] p-1 text-xs">
                   {['all', ...sources].map((s) => (
                     <button
                       key={s}
                       onClick={() => setSource(s)}
-                      className={`rounded-xl px-3 py-1.5 font-medium transition ${source === s ? 'bg-white/[0.09] text-white' : 'text-white/40 hover:text-white/80'}`}
+                      className={`rounded-xl px-3 py-1.5 font-medium transition ${source === s ? 'bg-white/[0.09] text-white' : 'text-white/65 hover:text-white/80'}`}
                     >
                       {s === 'all' ? 'All platforms' : platformLabel(s)}
                     </button>
@@ -93,7 +93,7 @@ export function OnlineMusicPage(): React.JSX.Element {
                     <Artwork src={coverSrc(song)} seed={song.album || song.title} className="h-11 w-11 rounded-lg" iconClassName="h-4 w-4" />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[13.5px] font-medium text-white/90">{song.title}</p>
-                      <p className="truncate text-xs text-white/45">
+                      <p className="truncate text-xs text-white/65">
                         {song.artist}
                         {song.album ? ` · ${song.album}` : ''}
                       </p>
@@ -101,7 +101,7 @@ export function OnlineMusicPage(): React.JSX.Element {
                     <span className="chip shrink-0 !border-transparent !text-[10px]" style={{ color: platformColor(song.platform), backgroundColor: `${platformColor(song.platform)}1a` }}>
                       {platformLabel(song.platform)}
                     </span>
-                    <span className="w-10 text-right text-xs tabular-nums text-white/35">{formatTime(song.duration)}</span>
+                    <span className="w-10 text-right text-xs tabular-nums text-white/60">{formatTime(song.duration)}</span>
                     <button
                       className="btn-ghost !px-3 !py-1.5 !text-xs"
                       onClick={() => song.externalUrl && void window.auralis.app.openExternal(song.externalUrl)}
@@ -112,7 +112,7 @@ export function OnlineMusicPage(): React.JSX.Element {
                   </div>
                 ))}
               </div>
-              <p className="mt-3 px-1 text-[11px] text-white/30">Stream-only tracks: pressing play opens the original platform in your browser. To listen offline, use that platform’s official offline feature.</p>
+              <p className="mt-3 px-1 text-[11px] text-white/60">Stream-only tracks: pressing play opens the original platform in your browser. To listen offline, use that platform’s official offline feature.</p>
             </section>
           )}
         </>

@@ -40,26 +40,26 @@ function DuplicatesModal({ open, onClose }: { open: boolean; onClose: () => void
       }
     >
       {!groups ? (
-        <p className="py-6 text-center text-sm text-white/45">Press Find duplicates to compare your local files. Nothing is changed.</p>
+        <p className="py-6 text-center text-sm text-white/65">Press Find duplicates to compare your local files. Nothing is changed.</p>
       ) : groups.length === 0 ? (
-        <p className="py-6 text-center text-sm text-white/45">No duplicates found. Your library looks clean.</p>
+        <p className="py-6 text-center text-sm text-white/65">No duplicates found. Your library looks clean.</p>
       ) : (
         <div className="max-h-[46vh] space-y-3 overflow-y-auto pr-1">
-          <p className="text-xs text-white/45">{pluralize(groups.length, 'group')} of tracks that look the same. Check each group and decide yourself.</p>
+          <p className="text-xs text-white/65">{pluralize(groups.length, 'group')} of tracks that look the same. Check each group and decide yourself.</p>
           {groups.map((g) => (
             <div key={g.key} className="rounded-xl border border-white/[0.07] bg-white/[0.03] p-3">
-              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-white/35">{g.reason === 'hash' ? 'Same file content' : 'Same size and title'}</p>
+              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-white/60">{g.reason === 'hash' ? 'Same file content' : 'Same size and title'}</p>
               <div className="space-y-1.5">
                 {g.songs.map((s) => (
                   <div key={s.id} className="flex items-center gap-2.5">
                     <Artwork src={coverSrc(s)} seed={s.album || s.title} className="h-8 w-8 rounded-lg" iconClassName="h-3.5 w-3.5" />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[13px] font-medium text-white/85">{s.title}</p>
-                      <p className="truncate text-[11px] text-white/40" title={s.path}>
+                      <p className="truncate text-[11px] text-white/65" title={s.path}>
                         {s.artist} · {s.path}
                       </p>
                     </div>
-                    <span className="shrink-0 text-[11px] text-white/30">{Math.round(s.size / 1024)} KB</span>
+                    <span className="shrink-0 text-[11px] text-white/60">{Math.round(s.size / 1024)} KB</span>
                   </div>
                 ))}
               </div>
@@ -105,18 +105,18 @@ function MissingMetadataModal({ open, onClose }: { open: boolean; onClose: () =>
       }
     >
       {!rows ? (
-        <p className="py-6 text-center text-sm text-white/45">Press Check library to list tracks with missing information.</p>
+        <p className="py-6 text-center text-sm text-white/65">Press Check library to list tracks with missing information.</p>
       ) : rows.length === 0 ? (
-        <p className="py-6 text-center text-sm text-white/45">All tracks have complete metadata.</p>
+        <p className="py-6 text-center text-sm text-white/65">All tracks have complete metadata.</p>
       ) : (
         <div className="max-h-[46vh] space-y-1 overflow-y-auto pr-1">
-          <p className="mb-2 text-xs text-white/45">{pluralize(rows.length, 'track')} need attention.</p>
+          <p className="mb-2 text-xs text-white/65">{pluralize(rows.length, 'track')} need attention.</p>
           {rows.map(({ song, missing }) => (
             <div key={song.id} className="flex items-center gap-2.5 rounded-xl px-2 py-1.5 hover:bg-white/[0.045]">
               <Artwork src={coverSrc(song)} seed={song.album || song.title} className="h-8 w-8 rounded-lg" iconClassName="h-3.5 w-3.5" />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[13px] font-medium text-white/85">{song.title}</p>
-                <p className="truncate text-[11px] text-white/40">{missing.join(', ')}</p>
+                <p className="truncate text-[11px] text-white/65">{missing.join(', ')}</p>
               </div>
               <button
                 className="btn-ghost !py-1 !text-[11px]"

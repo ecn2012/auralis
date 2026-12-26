@@ -47,9 +47,24 @@ When **Settings → Startup & System → Enable global media keys** is on, these
 
 Global media keys can be switched off if another player already owns them.
 
+## Keyboard navigation
+
+These keys work in every screen and are not configurable:
+
+| Key | Where | Action |
+| --- | --- | --- |
+| `Tab` / `Shift` + `Tab` | Everywhere | Move focus forward / back. Focus stays inside an open dialog. |
+| `Enter` / `Space` | Buttons, links, album and playlist cards | Activate the focused control |
+| `Enter` / `Space` | Timed lyric line in Now Playing | Seek to that line |
+| `↑` / `↓`, `Home`, `End` | Search results, song context menu | Move the selection / menu focus |
+| `Esc` | Dialogs, search, queue, sleep timer, context menu | Close and return focus to where you were |
+
+Hover-only row actions (favourite, more options, remove) appear as soon as the row has keyboard focus. The More options button opens the song context menu at the keyboard.
+
 ## Mouse
 
 - Drag songs inside a playlist to reorder them.
 - Drag the title bar area to move the window; use the window buttons on the right to minimise, maximise and close.
 - Hover an artwork card to reveal its play button.
+- Each library folder row shows **Open in Explorer** and **Remove from watch list** buttons.
 - Drop audio files or folders anywhere on the main window to import them.

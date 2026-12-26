@@ -97,4 +97,22 @@ describe('advanced playlists', () => {
     expect(library.listPlaylists().find((p) => p.id === pl.id)?.trackCount).toBe(2)
     expect(library.getPlaylist(pl.id)!.trackCount).toBe(2)
   })
+
+  it('lists every playlist with its songs and counts in one batched call', () => {
+    const a = addSong('batch-a.wav')
+    const b = addSong('batch-b.wav')
+    const p1 = library.createPlaylist('Batch One', [a, b])
+    const p2 = library.createPlaylist('Batch Two', [b])
+    library.renamePlaylist(p2.id, 'Batch Two', 'Has a description')
+    const listed = library.listPlaylistsWithSongs()
+    expect(listed.map((p) => p.id)).toEqual(library.listPlaylists().map((p) => p.id))
+    for (const id of [p1.id, p2.id]) {
+      const full = library.getPlaylist(id)!
+      const fromList = listed.find((p) => p.id === id)!
+      expect(fromList.songs.map((s) => s.id)).toEqual(full.songs.map((s) => s.id))
+      expect(fromList.trackCount).toBe(full.trackCount)
+      expect(fromList.name).toBe(full.name)
+      expect(fromList.description).toBe(full.description)
+    }
+  })
 })
