@@ -24,6 +24,7 @@ import {
   X
 } from 'lucide-react'
 import type { AppSettings } from '@shared/types'
+import { CROSSFADE_OPTIONS } from '@shared/crossfade'
 import { useSettings } from '../store/settings'
 import { useAppInfo, useSync, useUpdate } from '../store/features'
 import { useUI } from '../store/ui'
@@ -162,6 +163,24 @@ function PlaybackSection(): React.JSX.Element {
       <Card title="Playback behaviour">
         <div className="space-y-2.5">
           <Toggle checked={s.gapless} onChange={(v) => void update({ gapless: v })} title="Gapless preloading" description="Preloads the next track in the queue so the gap between songs is as small as the engine allows." />
+          <div className="flex items-center justify-between gap-4 rounded-2xl border border-white/[0.06] bg-white/[0.025] px-4 py-3.5">
+            <div>
+              <p className="text-[13.5px] font-medium text-white/90">Crossfade</p>
+              <p className="mt-0.5 text-xs text-white/40">Smoothly fades one track into the next near the end of the song. Off by default. Very short tracks are not faded.</p>
+            </div>
+            <select
+              className="input !w-40 !py-2"
+              aria-label="Crossfade duration"
+              value={String(s.crossfade)}
+              onChange={(e) => void update({ crossfade: Number(e.target.value) })}
+            >
+              {CROSSFADE_OPTIONS.map((sec) => (
+                <option key={sec} value={String(sec)} className="bg-[#140f2c]">
+                  {sec === 0 ? 'Off' : `${sec} seconds`}
+                </option>
+              ))}
+            </select>
+          </div>
           <Toggle checked={s.resumePlayback} onChange={(v) => void update({ resumePlayback: v })} title="Remember playback position" description="Reopens your last song at the exact position when you start Auralis again." />
           <Toggle checked={s.showVisualizer} onChange={(v) => void update({ showVisualizer: v })} title="Show visualiser in Now Playing" description="The canvas reacts to the actual audio output through a Web Audio analyser." />
           <Toggle checked={s.autoFetchLyrics} onChange={(v) => void update({ autoFetchLyrics: v })} title="Fetch lyrics automatically" description="When a local song has no embedded lyrics, Auralis looks up synced lyrics on LRCLIB (free, no account) and saves them." />
@@ -183,7 +202,8 @@ function PlaybackSection(): React.JSX.Element {
         <ul className="list-inside list-disc space-y-1.5 text-xs leading-relaxed text-white/50">
           <li>MP3, WAV, FLAC, AAC, M4A, OGG and OPUS are supported when the codec is available in Chromium.</li>
           <li>Seeking streams the file with HTTP range requests, so large FLAC files start instantly.</li>
-          <li>Volume, shuffle, repeat and the queue are all remembered while the app is open; volume and position persist across restarts.</li>
+          <li>Volume, shuffle, repeat and the queue are all remembered while the app is open; volume, crossfade, position and recent queues persist across restarts.</li>
+          <li>Crossfade uses a second audio element and an equal-power fade curve, so the equaliser and visualiser keep working during the fade. Skipping, pausing or playing something new cancels a fade cleanly.</li>
           <li>Online (stream-only) tracks open on their original platform instead of playing inside Auralis.</li>
         </ul>
       </Card>
@@ -533,6 +553,7 @@ function DataSection(): React.JSX.Element {
                     accent: '#8b5cf6',
                     animations: true,
                     reducedMotion: 'system',
+                    crossfade: 0,
                     gapless: true,
                     resumePlayback: true,
                     showVisualizer: true,

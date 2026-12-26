@@ -4,7 +4,7 @@
 
 import { app, type BrowserWindow } from 'electron'
 import { createServer } from 'node:http'
-import { mkdirSync, writeFileSync, existsSync } from 'node:fs'
+import { mkdirSync, writeFileSync, existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { IpcContext } from './ipc'
 
@@ -148,6 +148,137 @@ export async function runHarness(win: BrowserWindow, ctx: IpcContext): Promise<v
       check('history.stats', (stats?.totalPlays ?? 0) >= 1, `plays=${stats?.totalPlays} seconds=${Math.round(stats?.totalSeconds ?? 0)}`)
       const history = await js<any[]>(win, `window.auralis.history.list(10)`)
       check('history.list', history.length >= 1, `${history.length} entries`)
+
+      // 5b. Phase 2: crossfade, queue, shuffle and repeat through the real player
+      // A short track pair for crossfade: 5 s + 4 s so a 2 s fade starts at 3 s.
+      const wavC = join(workDir, 'Short Fade One.wav')
+      const wavD = join(workDir, 'Short Fade Two.wav')
+      writeFileSync(wavC, makeWav(5, 440))
+      writeFileSync(wavD, makeWav(4, 550))
+      const imp2 = await js<any>(win, `window.auralis.library.importFiles(${JSON.stringify([wavC, wavD])})`)
+      await js(win, `window.__auralis?.reloadAll()`)
+      const all2 = await js<any[]>(win, `window.auralis.library.list()`)
+      const songC = all2.find((s) => s.path === wavC)
+      const songD = all2.find((s) => s.path === wavD)
+      check('phase2.import short tracks', imp2?.added === 2 && !!songC && !!songD, JSON.stringify(imp2))
+      // Crossfade settings: default off, invalid value rejected, valid stored.
+      const cfDefault = await js<any>(win, `window.auralis.settings.get()`)
+      const cfSet = await js<any>(win, `window.auralis.settings.update({ crossfade: 2 })`)
+      const cfBad = await js<any>(win, `window.auralis.settings.update({ crossfade: 7 })`)
+      check('phase2.crossfade settings persist and validate', cfDefault?.crossfade === 0 && cfSet?.crossfade === 2 && cfBad?.crossfade === 2, JSON.stringify({ before: cfDefault?.crossfade, set: cfSet?.crossfade, bad: cfBad?.crossfade }))
+
+      // Crossfade from C to D (queue = [C, D], no repeat). The fade should start near 3 s of C.
+      await js(win, `window.__auralis?.playQueue([${songC.id}, ${songD.id}], 0)`)
+      const cfDeadline = Date.now() + 9000
+      let sawCrossfade = false
+      let cfState: any = null
+      let switchedAt = 0
+      while (Date.now() < cfDeadline) {
+        cfState = await js<any>(win, `window.__auralis?.playerState()`)
+        if (cfState?.crossfading) sawCrossfade = true
+        if (cfState?.song?.id === songD.id && cfState?.isPlaying) {
+          switchedAt = Date.now()
+          break
+        }
+        await sleep(80)
+      }
+      await sleep(1200)
+      const cfAfter = await js<any>(win, `window.__auralis?.playerState()`)
+      check('phase2.crossfade runs and hands over to the next track', sawCrossfade && cfAfter?.song?.id === songD.id && cfAfter?.isPlaying && cfAfter?.crossfading === false && cfAfter?.currentTime > 0.4, JSON.stringify({ sawCrossfade, song: cfAfter?.song?.title, playing: cfAfter?.isPlaying, cf: cfAfter?.crossfading, t: cfAfter?.currentTime, error: cfAfter?.error, switchedAt }))
+
+      // Rapid next/previous: the final track plays, only one crossfade state, no error.
+      await js(win, `window.__auralis?.playQueue([${songC.id}, ${songD.id}, ${songA.id}, ${songB.id}], 0)`)
+      await sleep(250)
+      for (let i = 0; i < 6; i++) {
+        await js(win, `window.__auralis?.next()`)
+        await sleep(60)
+      }
+      await js(win, `window.__auralis?.prev()`)
+      await sleep(1500)
+      const rapid = await js<any>(win, `window.__auralis?.playerState()`)
+      check('phase2.rapid skipping stays clean', rapid?.isPlaying === true && rapid?.error == null && rapid?.crossfading === false, JSON.stringify({ song: rapid?.song?.title, playing: rapid?.isPlaying, cf: rapid?.crossfading, error: rapid?.error }))
+
+      // Failed audio load: import a file, delete it from disk, then play it ahead of a good track.
+      // The missing file must fail cleanly and the player must skip to the good track.
+      const wavGone = join(workDir, 'Gone.wav')
+      writeFileSync(wavGone, makeWav(3, 500))
+      await js(win, `window.auralis.library.importFiles(${JSON.stringify([wavGone])})`)
+      await js(win, `window.__auralis?.reloadAll()`)
+      const withGone = await js<any[]>(win, `window.auralis.library.list()`)
+      const songGone = withGone.find((s) => s.path === wavGone)
+      rmSync(wavGone, { force: true })
+      await js(win, `window.__auralis?.playQueue([${songGone.id}, ${songC.id}], 0)`)
+      await sleep(2500)
+      const afterErr = await js<any>(win, `window.__auralis?.playerState()`)
+      check('phase2.missing file fails cleanly and skips to the next track', afterErr?.song?.id === songC.id && afterErr?.isPlaying === true, JSON.stringify({ song: afterErr?.song?.title, playing: afterErr?.isPlaying, error: afterErr?.error }))
+      await js(win, `window.__auralis?.pause()`)
+      await js(win, `window.__auralis?.playQueue([${songGone.id}], 0)`)
+      await sleep(1500)
+      const onlyBad = await js<any>(win, `window.__auralis?.playerState()`)
+      check('phase2.missing file alone stops with a message', onlyBad?.isPlaying === false && typeof onlyBad?.error === 'string' && onlyBad.error.length > 0, JSON.stringify({ playing: onlyBad?.isPlaying, error: onlyBad?.error }))
+      await js(win, `window.__auralis?.pause()`)
+      // The missing song is left in the library (it is not deleted by a failed play).
+      const listAfterGone = await js<any[]>(win, `window.auralis.library.list()`)
+      const goneAfter = listAfterGone.find((s) => s.id === songGone.id)
+      check('phase2.missing song stays in the library after a failed play', !!goneAfter, `missing=${goneAfter?.missing}`)
+
+      // Queue management: play next, remove, reorder, clear, save as playlist, restore.
+      await js(win, `window.__auralis?.playQueue([${songA.id}, ${songB.id}], 0)`)
+      await sleep(200)
+      await js(win, `window.__auralis?.addToQueue(${songC.id}, false)`)
+      await js(win, `window.__auralis?.addToQueue(${songD.id}, true)`)
+      const q1 = await js<any>(win, `window.__auralis?.playerState()`)
+      const qids1 = (q1?.queue || []).map((s: any) => s.id)
+      check('phase2.play next and add to queue', qids1.length === 4 && qids1[1] === songD.id && qids1[3] === songC.id, JSON.stringify(qids1))
+      await js(win, `window.__auralis?.reorderQueue(1, 3)`)
+      const q2 = await js<any>(win, `window.__auralis?.playerState()`)
+      check('phase2.reorder queue keeps current track', (q2?.queue || []).map((s: any) => s.id).join(',') === [songA.id, songB.id, songC.id, songD.id].join(',') && q2?.song?.id === songA.id, JSON.stringify((q2?.queue || []).map((s: any) => s.id)))
+      // After the reorder the queue is [A, B, C, D] at indexes 0..3. Remove index 2 (C).
+      await js(win, `window.__auralis?.removeFromQueue(2)`)
+      const q3 = await js<any>(win, `window.__auralis?.playerState()`)
+      check('phase2.remove from queue', (q3?.queue || []).length === 3 && (q3?.queue || []).map((s: any) => s.id).join(',') === [songA.id, songB.id, songD.id].join(','), JSON.stringify((q3?.queue || []).map((s: any) => s.id)))
+      await js(win, `window.__auralis?.saveQueueAsPlaylist('Smoke Queue')`)
+      const saved = await js<any[]>(win, `window.auralis.playlists.list()`)
+      const savedPl = saved.find((p) => p.name === 'Smoke Queue')
+      const savedOrder = (savedPl?.songs || []).map((s: any) => s.id)
+      check('phase2.save queue as playlist', !!savedPl && savedOrder.length === 3 && savedOrder.join(',') === [songA.id, songB.id, songD.id].join(','), JSON.stringify(savedOrder))
+      const savedSettings = await js<any>(win, `window.auralis.settings.get()`)
+      check('phase2.saved queue is remembered in settings', (savedSettings?.recentQueues || []).some((q: any) => q.playlistId === savedPl?.id), JSON.stringify(savedSettings?.recentQueues))
+      await js(win, `window.__auralis?.clearQueue()`)
+      const q4 = await js<any>(win, `window.__auralis?.playerState()`)
+      check('phase2.clear queue keeps the current track', (q4?.queue || []).length === 1 && q4?.queue?.[0]?.id === songA.id, JSON.stringify((q4?.queue || []).map((s: any) => s.id)))
+      await js(win, `window.__auralis?.restoreRecentQueue(0)`)
+      await sleep(400)
+      const q5 = await js<any>(win, `window.__auralis?.playerState()`)
+      const restoredIds = (q5?.queue || []).map((s: any) => s.id)
+      check('phase2.restore recent queue in saved order', restoredIds.join(',') === savedOrder.join(','), JSON.stringify(restoredIds))
+
+      // Shuffle and repeat: shuffle keeps all tracks and does not repeat the previous track right away; repeat all wraps.
+      const beforeShuffle = (q5?.queue || []).map((s: any) => s.id)
+      await js(win, `window.__auralis?.toggleShuffle()`)
+      const sh = await js<any>(win, `window.__auralis?.playerState()`)
+      const shIds = (sh?.queue || []).map((s: any) => s.id)
+      check('phase2.shuffle keeps every track and stays on the current one', sh?.shuffle === true && shIds.length === beforeShuffle.length && [...shIds].sort().join(',') === [...beforeShuffle].sort().join(',') && shIds[0] === sh?.song?.id, JSON.stringify(shIds))
+      await js(win, `window.__auralis?.toggleShuffle()`)
+      const unsh = await js<any>(win, `window.__auralis?.playerState()`)
+      check('phase2.unshuffle restores order at the current track', unsh?.shuffle === false && (unsh?.queue || []).map((s: any) => s.id).join(',') === beforeShuffle.join(',') && unsh?.song?.id === beforeShuffle[0], JSON.stringify((unsh?.queue || []).map((s: any) => s.id)))
+      await js(win, `window.__auralis?.cycleRepeat()`)
+      const repAll = await js<any>(win, `window.__auralis?.playerState()`)
+      await js(win, `window.__auralis?.cycleRepeat()`)
+      const repOne = await js<any>(win, `window.__auralis?.playerState()`)
+      await js(win, `window.__auralis?.cycleRepeat()`)
+      const repOff = await js<any>(win, `window.__auralis?.playerState()`)
+      check('phase2.repeat cycles off → all → one → off', repAll?.repeat === 'all' && repOne?.repeat === 'one' && repOff?.repeat === 'off', JSON.stringify({ all: repAll?.repeat, one: repOne?.repeat, off: repOff?.repeat }))
+      // Repeat all from the last track wraps to the first.
+      await js(win, `window.__auralis?.cycleRepeat()`)
+      const qLast = await js<any>(win, `window.__auralis?.playerState()`)
+      await js(win, `window.__auralis?.jumpTo(${(qLast?.queue || []).length - 1})`)
+      await sleep(300)
+      await js(win, `window.__auralis?.next()`)
+      await sleep(500)
+      const wrapped = await js<any>(win, `window.__auralis?.playerState()`)
+      check('phase2.repeat all wraps to the first track', wrapped?.song?.id === beforeShuffle[0], JSON.stringify({ song: wrapped?.song?.title }))
+      await js(win, `window.__auralis?.pause()`)
 
       // 6. Lyrics save
       const lyr = await js<any>(win, `window.auralis.lyrics.save(${songA.id}, '[00:00.50] First line\\n[00:01.50] Second line', true)`)

@@ -1,14 +1,25 @@
 import { EQ_FREQUENCIES } from '@shared/eq'
 
 /**
- * Owns the single HTMLAudioElement used for all playback and the Web Audio graph
- * (10-band EQ -> analyser -> output). The graph is created lazily on the first play
- * because browsers require a user gesture before an AudioContext can start.
+ * Owns the audio elements and the Web Audio graph:
+ *   10-band EQ -> analyser -> output
+ *
+ * `audio` is the main element used for normal playback. `other` is a second element used
+ * only for crossfades: the outgoing track plays on one element while the incoming track
+ * starts on the other. Both feed the same EQ and analyser, so the equaliser applies to
+ * both tracks during a crossfade and the visualiser keeps working.
+ *
+ * The graph is created lazily on the first play because browsers require a user gesture
+ * before an AudioContext can start.
  */
 class AudioEngine {
   readonly audio: HTMLAudioElement
+  readonly other: HTMLAudioElement
+  /** True while `other` is the element that plays the current track. */
+  private usingOther = false
   private ctx: AudioContext | null = null
   private source: MediaElementAudioSourceNode | null = null
+  private otherSource: MediaElementAudioSourceNode | null = null
   private filters: BiquadFilterNode[] = []
   private analyserNode: AnalyserNode | null = null
   private eqEnabled = false
@@ -16,19 +27,42 @@ class AudioEngine {
 
   constructor() {
     this.audio = new Audio()
-    this.audio.crossOrigin = 'anonymous'
-    this.audio.preload = 'auto'
-    this.audio.volume = 0.8
+    this.other = new Audio()
+    for (const el of [this.audio, this.other]) {
+      el.crossOrigin = 'anonymous'
+      el.preload = 'auto'
+      el.volume = 0.8
+    }
   }
 
-  private initGraph(): void {
+  /** The element that currently plays the live track. */
+  get active(): HTMLAudioElement {
+    return this.usingOther ? this.other : this.audio
+  }
+
+  /** The element that is not playing the live track (used for the incoming crossfade track). */
+  get inactive(): HTMLAudioElement {
+    return this.usingOther ? this.audio : this.other
+  }
+
+  /** Make the other element the live one (after a crossfade hand-over). */
+  swap(): void {
+    this.usingOther = !this.usingOther
+  }
+
+  /** Connect both elements to the Web Audio graph (idempotent). */
+  initGraph(): void {
     if (this.ctx) return
     try {
       const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
       if (!Ctx) return
       this.ctx = new Ctx()
       this.source = this.ctx.createMediaElementSource(this.audio)
-      let node: AudioNode = this.source
+      this.otherSource = this.ctx.createMediaElementSource(this.other)
+      const input = this.ctx.createGain()
+      this.source.connect(input)
+      this.otherSource.connect(input)
+      let node: AudioNode = input
       for (let i = 0; i < EQ_FREQUENCIES.length; i++) {
         const filter = this.ctx.createBiquadFilter()
         filter.type = i === 0 ? 'lowshelf' : i === EQ_FREQUENCIES.length - 1 ? 'highshelf' : 'peaking'
@@ -57,6 +91,11 @@ class AudioEngine {
         await this.ctx.resume()
       } catch {}
     }
+  }
+
+  /** Current context state, for diagnostics and tests. */
+  get contextState(): string {
+    return this.ctx ? this.ctx.state : 'none'
   }
 
   setEqEnabled(enabled: boolean): void {

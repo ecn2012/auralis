@@ -535,6 +535,9 @@ export default function App(): React.JSX.Element {
           shuffle: st.shuffle,
           repeat: st.repeat,
           error: st.error,
+          crossfading: st.crossfading,
+          queue: st.queue.map((s) => ({ id: s.id, title: s.title })),
+          queueIndex: st.index,
           song: st.current ? { id: st.current.id, title: st.current.title } : null
         }
       },
@@ -542,6 +545,22 @@ export default function App(): React.JSX.Element {
       seek: (t: number): void => usePlayer.getState().seek(t),
       setVolume: (v: number): void => usePlayer.getState().setVolume(v),
       next: (): void => usePlayer.getState().next(),
+      prev: (): void => usePlayer.getState().prev(),
+      toggleShuffle: (): void => usePlayer.getState().toggleShuffle(),
+      cycleRepeat: (): void => usePlayer.getState().cycleRepeat(),
+      addToQueue: (id: number, playNext = false): void => {
+        const song = useLibrary.getState().songs.find((s) => s.id === id)
+        if (song) usePlayer.getState().addToQueue(song, playNext)
+      },
+      removeFromQueue: (i: number): void => usePlayer.getState().removeFromQueue(i),
+      reorderQueue: (from: number, to: number): void => usePlayer.getState().reorderQueue(from, to),
+      clearQueue: (): void => usePlayer.getState().clearQueue(),
+      jumpTo: (i: number): void => usePlayer.getState().jumpTo(i),
+      saveQueueAsPlaylist: (name?: string): Promise<void> => usePlayer.getState().saveQueueAsPlaylist(name),
+      restoreRecentQueue: (index: number): Promise<void> => {
+        const entry = (useSettings.getState().settings?.recentQueues || [])[index]
+        return entry ? usePlayer.getState().restoreRecentQueue(entry) : Promise.resolve()
+      },
       openNowPlaying: (): void => useUI.setState({ nowPlayingOpen: true }),
       closeOverlays: (): void => useUI.getState().closeOverlays(),
       reloadAll: async (): Promise<void> => {

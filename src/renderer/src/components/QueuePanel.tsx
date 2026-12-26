@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { GripVertical, ListMusic, Play, Trash2, X } from 'lucide-react'
+import { Check, Clock3, GripVertical, ListMusic, Play, Save, Trash2, X } from 'lucide-react'
 import { usePlayer } from '../store/player'
 import { useUI } from '../store/ui'
+import { useSettings } from '../store/settings'
 import { Artwork } from './Artwork'
 import { EmptyState } from './EmptyState'
 import { cn, coverSrc, formatTime } from '../lib/utils'
@@ -14,11 +15,38 @@ export function QueuePanel(): React.JSX.Element {
   const index = usePlayer((s) => s.index)
   const current = usePlayer((s) => s.current)
   const isPlaying = usePlayer((s) => s.isPlaying)
+  const crossfading = usePlayer((s) => s.crossfading)
+  const recentQueues = useSettings((s) => s.settings?.recentQueues) || []
   const [dragIdx, setDragIdx] = useState<number | null>(null)
   const [overIdx, setOverIdx] = useState<number | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [queueName, setQueueName] = useState('')
+  const [busy, setBusy] = useState(false)
 
   const upNext = queue.map((s, i) => ({ song: s, queueIndex: i })).filter((x) => x.queueIndex > index)
   const totalSeconds = queue.reduce((acc, s) => acc + (s.duration || 0), 0)
+
+  const save = async (): Promise<void> => {
+    if (busy) return
+    setBusy(true)
+    try {
+      await usePlayer.getState().saveQueueAsPlaylist(queueName.trim() || undefined)
+      setSaving(false)
+      setQueueName('')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const restore = async (entry: (typeof recentQueues)[number]): Promise<void> => {
+    if (busy) return
+    setBusy(true)
+    try {
+      await usePlayer.getState().restoreRecentQueue(entry)
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
     <AnimatePresence>
@@ -36,12 +64,16 @@ export function QueuePanel(): React.JSX.Element {
               <div>
                 <h2 className="flex items-center gap-2 font-display text-lg font-semibold text-white">
                   <ListMusic className="h-5 w-5 text-[color:var(--accent)]" /> Play queue
+                  {crossfading && <span className="rounded-full bg-[color:var(--accent-soft)] px-2 py-0.5 text-[10px] font-medium text-[color:var(--accent)]">Crossfading</span>}
                 </h2>
                 <p className="mt-0.5 text-xs text-white/40">
-                  {queue.length} tracks · {formatTime(totalSeconds)}
+                  {queue.length} {queue.length === 1 ? 'track' : 'tracks'} · {formatTime(totalSeconds)}
                 </p>
               </div>
               <div className="flex items-center gap-1">
+                <button className="btn-ghost !px-3 !py-1.5 !text-xs" onClick={() => setSaving((v) => !v)} disabled={!queue.length} title="Save this queue as a playlist">
+                  <Save className="h-3.5 w-3.5" /> Save
+                </button>
                 <button className="btn-ghost !px-3 !py-1.5 !text-xs" onClick={() => usePlayer.getState().clearQueue()} disabled={queue.length <= 1} title="Keep only the current track">
                   Clear
                 </button>
@@ -50,6 +82,30 @@ export function QueuePanel(): React.JSX.Element {
                 </button>
               </div>
             </div>
+
+            <AnimatePresence>
+              {saving && (
+                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden border-b border-white/[0.06]">
+                  <div className="flex items-center gap-2 px-6 py-3">
+                    <input
+                      className="input !py-1.5 !text-xs"
+                      autoFocus
+                      value={queueName}
+                      onChange={(e) => setQueueName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') void save()
+                        if (e.key === 'Escape') setSaving(false)
+                      }}
+                      placeholder="Playlist name (optional)"
+                      aria-label="Playlist name"
+                    />
+                    <button className="btn-primary !px-3 !py-1.5 !text-xs" onClick={() => void save()} disabled={busy}>
+                      <Check className="h-3.5 w-3.5" /> Save
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
               {!current || !queue.length ? (
@@ -73,7 +129,7 @@ export function QueuePanel(): React.JSX.Element {
                   <p className="mb-2 px-2 text-[11px] font-semibold uppercase tracking-wider text-white/35">Next up · drag to reorder</p>
                   {upNext.length === 0 ? (
                     <p className="rounded-xl border border-dashed border-white/10 px-4 py-6 text-center text-xs text-white/35">
-                      Nothing queued after this track. Add songs with “Add to queue”.
+                      Nothing queued after this track. Use “Play next” or “Add to queue” on any song, or restore a saved queue below.
                     </p>
                   ) : (
                     <div className="space-y-1">
@@ -139,6 +195,35 @@ export function QueuePanel(): React.JSX.Element {
                   )}
                 </>
               )}
+
+              <div className="mt-6">
+                <p className="mb-2 flex items-center gap-1.5 px-2 text-[11px] font-semibold uppercase tracking-wider text-white/35">
+                  <Clock3 className="h-3 w-3" /> Recent queues
+                  <span className="ml-auto font-normal normal-case tracking-normal text-white/25">only playlists</span>
+                </p>
+                {recentQueues.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-white/10 px-4 py-5 text-center text-xs text-white/35">
+                    Saved queues appear here. Use “Save” above to keep this queue as a playlist and restore it with one click.
+                  </p>
+                ) : (
+                  <div className="space-y-1">
+                    {recentQueues.map((entry) => (
+                      <div key={entry.playlistId} className="group flex items-center gap-2 rounded-xl px-2 py-2 transition hover:bg-white/[0.04]">
+                        <button className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => void restore(entry)} title="Open queue in this playlist">
+                          <ListMusic className="h-4 w-4 shrink-0 text-white/35" />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[13px] font-medium text-white/85">{entry.name}</span>
+                            <span className="block text-[11px] text-white/40">{entry.songIds.length} {entry.songIds.length === 1 ? 'track' : 'tracks'}</span>
+                          </span>
+                        </button>
+                        <button className="btn-ghost !px-2.5 !py-1 !text-[11px]" onClick={() => void restore(entry)} disabled={busy} title="Play this saved queue in its saved order">
+                          Restore
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           </motion.aside>
         </motion.div>

@@ -16,9 +16,10 @@ Everything listed here is implemented in the app. Where a feature depends on an 
 
 ## Playback
 
-- Single audio engine (`HTMLAudioElement` routed through Web Audio) with Media Session metadata.
-- Queue panel: add to queue, play next, reorder by drag, remove, clear.
-- Shuffle (queue reshuffle that keeps the current track), repeat off / all / one.
+- Audio engine: one `HTMLAudioElement` routed through Web Audio (10-band EQ, analyser, visualiser) plays normally. A second element is used only during a crossfade. Media Session metadata is set.
+- Crossfade: off by default. Choose 2, 3, 5, 8 or 10 seconds in Settings → Playback behaviour. Near the end of a track, the next track fades in on the second element while the current track fades out (equal-power curve, so there is no volume jump and the EQ and visualiser keep working). Very short tracks (under 3 s) are not faded, and the fade is shortened for short tracks so it always ends before the track does. Skipping, pausing or choosing a new song cancels a fade cleanly; if the next file cannot play, the player stops the fade and skips to the next good track. Repeat one crossfades back into the same track.
+- Queue panel: add to queue, play next, reorder by drag, remove, clear (keeps the current track), save the queue as a playlist, and restore recently saved queues (the last 5 saved queues, in order).
+- Shuffle (reshuffle that keeps the current track first and avoids playing the just-played track again straight away), repeat off / all / one. Manual next always moves on; repeat one repeats only during automatic playback.
 - Seek bar with buffered progress, volume slider, mute.
 - Gapless-style preloading of the next queue track.
 - Resume where you left off on the next launch (configurable in Settings → Playback).

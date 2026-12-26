@@ -24,7 +24,7 @@ Full instructions: [docs/INSTALLATION.md](docs/INSTALLATION.md)
 ## What it does
 
 - **Local library** — import files or whole folders (also drag and drop), tags and embedded cover art are read with `music-metadata`, library changes are watched, and duplicate files are skipped. Albums, artists, genres, recently played and recently added views are built from your library.
-- **Playback** — one HTML audio engine with queue, shuffle, repeat off/all/one, seek, volume, mute, gapless preloading, resume-where-you-left-off and a sleep timer (timer or end of track).
+- **Playback** — HTML audio engine (a second element is used only for crossfades) with queue management (play next, remove, reorder, clear, save as playlist, restore recent queues), shuffle, repeat off/all/one, optional crossfade (off by default; 2, 3, 5, 8 or 10 seconds), seek, volume, mute, gapless preloading, resume-where-you-left-off and a sleep timer (timer or end of track).
 - **Equaliser & visualiser** — a real 10-band Web Audio equaliser with presets and a live bar / wave / circle / spectrum visualiser fed by an `AnalyserNode`.
 - **Lyrics** — automatic online lookup when a local song has no lyrics (LRCLIB, free, no account), plus synced `.lrc` (timestamps) or plain lyrics, loaded from the file, saved per song, or converted from plain text to timed lines.
 - **Playlists, favourites & history** — create, rename, describe, duplicate, reorder (drag), delete and play playlists; favourite songs; listening history and listening statistics (plays, minutes, top artists/albums). Listens count real playback time, so skipping or seeking does not inflate history.
@@ -103,8 +103,8 @@ More: [docs/BUILD.md](docs/BUILD.md) · [docs/DEVELOPMENT.md](docs/DEVELOPMENT.m
 
 ## Testing
 
-- `npm test` — 74 Vitest unit tests in 12 files covering URL detection, LRC parsing, equaliser helpers, validation, sync merging, the sync server API, listening history helpers, lyrics lookup, update checks, database reliability, settings persistence, library scanning and a read-only check of a real 1.1.0 database copy.
-- `npm run smoke` — drives the built Electron app with real WAV files and a private sync server: import, tags, playlists, playback (play, seek, pause, volume, next), history, lyrics, settings, account lifecycle (register, login, logout, password change, sessions, recovery reset), Spotify public resolve, a real HTTP download, protected-link rejection and cloud sync. Result on this release: **38 passed, 0 failed**.
+- `npm test` — 108 Vitest unit tests in 14 files covering URL detection, LRC parsing, equaliser helpers, validation, sync merging, the sync server API, listening history helpers, lyrics lookup, update checks, database reliability, settings persistence, library scanning, crossfade timing and curves, queue/shuffle/repeat rules and a read-only check of a real 1.1.0 database copy.
+- `npm run smoke` — drives the built Electron app with real WAV files and a private sync server: import, tags, playlists, playback (play, seek, pause, volume, next, crossfade hand-over, rapid skipping, missing file), history, lyrics, settings, queue actions (play next, reorder, remove, clear, save as playlist, restore), shuffle/repeat, account lifecycle (register, login, logout, password change, sessions, recovery reset), Spotify public resolve, a real HTTP download, protected-link rejection and cloud sync. Result on this release: **56 passed, 0 failed**.
 - `npm run typecheck`, `npm run lint`.
 
 Details: [docs/TESTING.md](docs/TESTING.md)

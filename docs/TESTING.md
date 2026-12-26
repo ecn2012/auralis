@@ -15,7 +15,7 @@ npm run lint        # ESLint flat config
 npm test
 ```
 
-`tests/` contains 74 tests in 12 files:
+`tests/` contains 108 tests in 14 files:
 
 | File | Covers |
 | --- | --- |
@@ -31,6 +31,8 @@ npm test
 | `tests/settings.test.ts` | Defaults, save and reload, replacement of invalid stored values, corrupted JSON, validation of updates |
 | `tests/library.test.ts` | Recursive scan with generated WAV files, unchanged-file skip, changed-size re-import, corrupted file fallback, missing file flagging (no removal, no flag for unscanned folders), re-appearance, cancel, transactional playlist order |
 | `tests/phase1.test.ts` | Media path allow-list, empty folder scan, no parallel scan, read-only check of a copy of a real 1.1.0 database |
+| `tests/crossfade.test.ts` | Crossfade options and safe defaults, duration shortening for short tracks, equal-power fade curves (no jumps), fade start timing for every allowed duration |
+| `tests/queue.test.ts` | Play next and add to queue, remove, clear, reorder (with and without shuffle), deleted-song removal, empty queue, shuffle without immediate repeats, unshuffle, repeat off/all/one, previous track, recent queues cleanup and naming |
 
 Run a single file with `npx vitest run tests/sync.test.ts`.
 
@@ -64,7 +66,7 @@ npm run smoke
 
 A typical run takes about 15 seconds. Set `AURALIS_KEEP_SMOKE=1` to keep the temporary folder for inspection.
 
-The packaged build was checked the same way before release: `release/win-unpacked/Auralis.exe` was launched with `AURALIS_SMOKE`, a fresh `AURALIS_USER_DATA` folder and the bundled sync server, and reported **38 passed, 0 failed**.
+The packaged build was checked the same way before release: `release/win-unpacked/Auralis.exe` was launched with `AURALIS_SMOKE`, a fresh `AURALIS_USER_DATA` folder and the bundled sync server, and reported **38 passed, 0 failed**. The Phase 2 development build reports **56 passed, 0 failed** (the same 38 checks plus 18 checks for crossfade, missing files, queue actions, shuffle/repeat and saved queues).
 
 ### Screenshot capture
 

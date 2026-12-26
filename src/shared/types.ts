@@ -201,8 +201,11 @@ export interface AppSettings {
   accent: string
   animations: boolean
   reducedMotion: 'system' | 'on' | 'off'
+  /** Crossfade length in seconds; 0 means crossfade is off (default). Only 0, 2, 3, 5, 8, 10 are valid. */
   crossfade: number
   gapless: boolean
+  /** Recently saved queues, newest first. */
+  recentQueues: Array<{ playlistId: number; name: string; songIds: number[]; at: number }>
   volume: number
   eqEnabled: boolean
   eqBands: number[]

@@ -109,4 +109,61 @@ describe('settings persistence and validation', () => {
     expect(after.volume).toBe(0.5)
     expect(loadSettings(db!, musicDir).theme).toBe('ocean')
   })
+
+  it('crossfade is off by default and persists only the allowed durations', () => {
+    const fresh = defaultSettings(musicDir)
+    expect(fresh.crossfade).toBe(0)
+    const store = new SettingStore(db!, musicDir)
+    for (const sec of [2, 3, 5, 8, 10, 0]) {
+      store.update({ crossfade: sec })
+      expect(loadSettings(db!, musicDir).crossfade).toBe(sec)
+    }
+    // An invalid patch keeps the previous good value.
+    store.update({ crossfade: 8 })
+    expect(store.update({ crossfade: 4 }).crossfade).toBe(8)
+    expect(store.update({ crossfade: -3 }).crossfade).toBe(8)
+    expect(store.update({ crossfade: Number.NaN }).crossfade).toBe(8)
+    expect(store.update({ crossfade: '5' as never }).crossfade).toBe(8)
+    expect(loadSettings(db!, musicDir).crossfade).toBe(8)
+    // Stored invalid values (hand-edited or from an older version) load as off.
+    expect(sanitizeSettings({ crossfade: 7 }, musicDir).crossfade).toBe(0)
+    expect(sanitizeSettings({ crossfade: 'loud' }, musicDir).crossfade).toBe(0)
+    expect(sanitizeSettings({ crossfade: null }, musicDir).crossfade).toBe(0)
+    expect(sanitizeSettings({ crossfade: 10 }, musicDir).crossfade).toBe(10)
+    store.update({ crossfade: 0 })
+  })
+
+  it('recent queues persist and are cleaned on load', () => {
+    const store = new SettingStore(db!, musicDir)
+    const recent = [{ playlistId: 4, name: 'Night drive', songIds: [3, 1, 2], at: 1700000000000 }]
+    store.update({ recentQueues: recent })
+    expect(loadSettings(db!, musicDir).recentQueues).toEqual(recent)
+    const clean = sanitizeSettings(
+      {
+        recentQueues: [
+          { playlistId: 1, name: 'ok', songIds: [1, 2], at: 5 },
+          { playlistId: 'no', name: 'bad', songIds: [1], at: 6 },
+          { playlistId: 2, name: 'empty', songIds: [], at: 7 }
+        ]
+      },
+      musicDir
+    )
+    expect(clean.recentQueues.length).toBe(1)
+    expect(clean.recentQueues[0].playlistId).toBe(1)
+    store.update({ recentQueues: [] })
+  })
+
+  it('playback preferences saved by Phase 1 still load with the new keys added', () => {
+    // A settings row written before Phase 2 has no recentQueues key and a plain number crossfade.
+    db!.run("INSERT INTO settings (key, value) VALUES ('app', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [
+      JSON.stringify({ theme: 'ocean', volume: 0.6, gapless: false, crossfade: 3, resumePlayback: false, eqBands: [1, 1, 1, 0, 0, 0, 0, 0, 0, 0] })
+    ])
+    const loaded = loadSettings(db!, musicDir)
+    expect(loaded.theme).toBe('ocean')
+    expect(loaded.volume).toBeCloseTo(0.6)
+    expect(loaded.gapless).toBe(false)
+    expect(loaded.crossfade).toBe(3)
+    expect(loaded.resumePlayback).toBe(false)
+    expect(loaded.recentQueues).toEqual([])
+  })
 })

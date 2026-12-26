@@ -2,6 +2,8 @@ import { join } from 'node:path'
 import type { Db } from './db'
 import type { AppSettings } from '../shared/types'
 import { EQ_PRESETS, normalizeBands } from '../shared/eq'
+import { CROSSFADE_DEFAULT, isCrossfadeDuration, normalizeCrossfade } from '../shared/crossfade'
+import { sanitizeRecentQueues } from '../shared/queue'
 
 const SETTINGS_KEY = 'app'
 
@@ -16,8 +18,9 @@ export function defaultSettings(userDataDir: string): AppSettings {
     accent: '#8b5cf6',
     animations: true,
     reducedMotion: 'system',
-    crossfade: 0,
+    crossfade: CROSSFADE_DEFAULT,
     gapless: true,
+    recentQueues: [],
     volume: 0.8,
     eqEnabled: false,
     eqBands: [...EQ_PRESETS.Flat],
@@ -90,7 +93,8 @@ export function sanitizeSettings(input: unknown, userDataDir: string): AppSettin
   merged.lastTrackId = typeof merged.lastTrackId === 'number' && Number.isFinite(merged.lastTrackId) ? merged.lastTrackId : null
   merged.lastPosition = Number.isFinite(Number(merged.lastPosition)) ? Math.max(0, Number(merged.lastPosition)) : 0
   merged.activeProfileId = typeof merged.activeProfileId === 'number' && Number.isFinite(merged.activeProfileId) ? merged.activeProfileId : null
-  merged.crossfade = Number.isFinite(Number(merged.crossfade)) ? Math.max(0, Number(merged.crossfade)) : 0
+  merged.crossfade = normalizeCrossfade(merged.crossfade)
+  merged.recentQueues = sanitizeRecentQueues(merged.recentQueues)
 
   return merged
 }
@@ -129,6 +133,7 @@ export function mergeAndSanitize(current: AppSettings, patch: Partial<AppSetting
   const candidate: Record<string, unknown> = { ...current }
   const validTypes: Partial<Record<keyof AppSettings, 'string' | 'boolean' | 'number' | 'object'>> = {
     theme: 'string', accent: 'string', animations: 'boolean', reducedMotion: 'string', crossfade: 'number',
+    recentQueues: 'object',
     gapless: 'boolean', volume: 'number', eqEnabled: 'boolean', eqBands: 'object', eqPreset: 'string',
     customEqPresets: 'object', libraryFolders: 'object', autoScanFolders: 'boolean', autoScanOnStartup: 'boolean',
     downloadDir: 'string', minimizeToTray: 'boolean', closeToTray: 'boolean', startMinimized: 'boolean',
@@ -160,6 +165,7 @@ export function mergeAndSanitize(current: AppSettings, patch: Partial<AppSetting
   if (patchObj.reducedMotion !== undefined && !REDUCED_MOTION.includes(patchObj.reducedMotion as AppSettings['reducedMotion'])) sanitized.reducedMotion = current.reducedMotion
   if (patchObj.visualizerStyle !== undefined && !VISUALIZER_STYLES.includes(patchObj.visualizerStyle as AppSettings['visualizerStyle'])) sanitized.visualizerStyle = current.visualizerStyle
   if (patchObj.volume !== undefined && (typeof patchObj.volume !== 'number' || !Number.isFinite(patchObj.volume))) sanitized.volume = current.volume
+  if (patchObj.crossfade !== undefined && !isCrossfadeDuration(patchObj.crossfade)) sanitized.crossfade = current.crossfade
   return sanitized
 }
 

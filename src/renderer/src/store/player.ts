@@ -1,12 +1,35 @@
 import { create } from 'zustand'
 import type { AppSettings, Song } from '@shared/types'
 import { listenRecordSeconds, listenThreshold } from '@shared/history'
+import {
+  CROSSFADE_START_TIMEOUT_MS,
+  CROSSFADE_TICK_MS,
+  crossfadeSeconds,
+  fadeInGain,
+  fadeOutGain,
+  shouldStartCrossfade
+} from '@shared/crossfade'
+import {
+  addRecentQueue,
+  addToQueue as addToQueueState,
+  clearQueue as clearQueueState,
+  defaultQueueName,
+  nextIndex,
+  prevIndex,
+  removeFromQueue as removeFromQueueState,
+  removeSongFromQueue,
+  reorderQueue as reorderQueueState,
+  shuffleWithFirst,
+  unshuffle,
+  type RecentQueue,
+  type RepeatMode
+} from '@shared/queue'
 import { engine } from '../lib/audio'
-import { clamp01, mediaUrl, platformLabel, shuffleArray } from '../lib/utils'
+import { clamp01, mediaUrl, platformLabel } from '../lib/utils'
 import { useUI } from './ui'
 import { useSettings } from './settings'
 
-export type RepeatMode = 'off' | 'one' | 'all'
+export type { RepeatMode }
 
 interface PlayerState {
   current: Song | null
@@ -25,6 +48,8 @@ interface PlayerState {
   sleepAtTrackEnd: boolean
   error: string | null
   failing: boolean
+  /** True while a crossfade between two tracks is in progress. */
+  crossfading: boolean
 
   playQueue(songs: Song[], startIndex?: number, opts?: { shuffle?: boolean }): void
   playSong(song: Song): void
@@ -43,6 +68,9 @@ interface PlayerState {
   toggleMute(): void
   toggleShuffle(): void
   cycleRepeat(): void
+  setRepeat(mode: RepeatMode): void
+  saveQueueAsPlaylist(name?: string): Promise<void>
+  restoreRecentQueue(entry: RecentQueue): Promise<void>
   setSleepTimer(minutes: number | null): void
   setSleepAtTrackEnd(): void
   cancelSleepTimer(): void
@@ -52,7 +80,6 @@ interface PlayerState {
   removeSong(songId: number): void
 }
 
-const audio = engine.audio
 const preloader = new Audio()
 preloader.preload = 'auto'
 preloader.crossOrigin = 'anonymous'
@@ -72,6 +99,8 @@ let loadToken = 0
 /** True while the current track failed to load; used to auto-skip to the next valid track. */
 let trackFailed = false
 let consecutiveFailures = 0
+/** True once a crossfade has moved to the next track; stops a second trigger from the same track. */
+let crossfadeDone = false
 
 /** Adds the currently playing segment to the played-time counter. */
 function accumulatePlayTime(): void {
@@ -120,6 +149,11 @@ function persistResume(): void {
   }, 600)
 }
 
+function crossfadeSetting(): number {
+  const settings = useSettings.getState().settings
+  return settings?.crossfade ?? 0
+}
+
 function preloadNext(): void {
   const st = usePlayer.getState()
   const settings = useSettings.getState().settings
@@ -144,7 +178,7 @@ async function startPlayback(token: number): Promise<void> {
     if (token === loadToken && playStartedAt === 0) playStartedAt = Date.now()
     await engine.resumeContext()
     if (token !== loadToken) return
-    await audio.play()
+    await engine.active.play()
   } catch (err) {
     const name = (err as Error).name
     if (name === 'AbortError' || name === 'NotAllowedError') return
@@ -153,22 +187,200 @@ async function startPlayback(token: number): Promise<void> {
   }
 }
 
-function unloadAudio(): void {
+/** Stops the inactive element and drops its source, so no audio node keeps a file open. */
+function unloadElement(el: HTMLAudioElement): void {
   try {
-    audio.pause()
-    audio.removeAttribute('src')
-    audio.load()
+    el.pause()
+    el.removeAttribute('src')
+    el.load()
   } catch {}
 }
 
+function unloadAudio(): void {
+  unloadElement(engine.active)
+}
+
 function clearRestoreMetaHandler(): void {
+  const el = engine.active
   if (restoreMetaHandler) {
-    audio.removeEventListener('loadedmetadata', restoreMetaHandler)
+    el.removeEventListener('loadedmetadata', restoreMetaHandler)
     restoreMetaHandler = null
   }
 }
 
+// ---------- Crossfade controller ----------
+
+interface CrossfadeRun {
+  token: number
+  fromEl: HTMLAudioElement
+  toEl: HTMLAudioElement
+  startedAt: number
+  durationMs: number
+  fromVolume: number
+  targetVolume: number
+  timer: ReturnType<typeof setInterval> | null
+  timeout: ReturnType<typeof setTimeout> | null
+  done: boolean
+}
+
+let crossfade: CrossfadeRun | null = null
+
+/** The volume a track should play at: the user's volume setting, or 0 when muted. */
+function playbackVolume(): number {
+  const st = usePlayer.getState()
+  return st.muted ? 0 : clamp01(st.volume)
+}
+
+/**
+ * Stops any crossfade in progress. With `restoreVolume` the outgoing element is paused and
+ * the live element gets the normal playback volume again; the caller decides which track lives.
+ */
+function cancelCrossfade(restoreVolume = true): void {
+  if (!crossfade) return
+  const run = crossfade
+  crossfade = null
+  run.done = true
+  if (run.timer) clearInterval(run.timer)
+  if (run.timeout) clearTimeout(run.timeout)
+  const other = engine.inactive
+  other.pause()
+  other.volume = 0
+  if (restoreVolume) {
+    engine.active.volume = playbackVolume()
+    if (!run.fromEl.paused) run.fromEl.pause()
+  }
+  if (usePlayer.getState().crossfading) usePlayer.setState({ crossfading: false })
+}
+
+/**
+ * Starts fading the inactive (incoming) element in while the live element fades out.
+ * The track change itself is the normal `next(true)` path, with `crossfadeNext` so the
+ * new track starts on the inactive element instead of replacing the live one.
+ */
+function beginCrossfade(seconds: number, auto: boolean): void {
+  if (crossfade) return
+  const st = usePlayer.getState()
+  const fromEl = engine.active
+  const toEl = engine.inactive
+  const fromVolume = clamp01(fromEl.volume)
+  // Duration is shortened for short tracks by crossfadeSeconds(); never let it outlast the track.
+  const remaining = Math.max(0.2, (Number.isFinite(fromEl.duration) && fromEl.duration > 0 ? fromEl.duration : st.duration || 0) - fromEl.currentTime)
+  const run: CrossfadeRun = {
+    token: loadToken + 1,
+    fromEl,
+    toEl,
+    startedAt: Date.now(),
+    durationMs: Math.max(200, Math.min(seconds, remaining) * 1000),
+    fromVolume,
+    targetVolume: playbackVolume(),
+    timer: null,
+    timeout: null,
+    done: false
+  }
+  // Load and start the incoming track on the inactive element.
+  const started = crossfadeNext(run, auto)
+  if (!started) return
+  crossfade = run
+  usePlayer.setState({ crossfading: true })
+  const tick = (): void => {
+    if (crossfade !== run || run.done) return
+    const p = Math.min(1, (Date.now() - run.startedAt) / run.durationMs)
+    // Equal-power curves on both tracks: the summed loudness stays even, with no jump.
+    fromEl.volume = clamp01(run.fromVolume * fadeOutGain(p))
+    if (!toEl.paused) toEl.volume = clamp01(run.targetVolume * fadeInGain(p))
+    if (p >= 1) finishCrossfade(run)
+  }
+  run.timer = setInterval(tick, CROSSFADE_TICK_MS)
+  // Safety: if the incoming track never starts (missing, corrupt, slow disk), stop the old
+  // track and reset so the player is never stuck with a silent half-fade.
+  run.timeout = setTimeout(() => {
+    if (crossfade !== run || run.done) return
+    if (run.toEl.paused || run.toEl.readyState < 2) {
+      // Hand over to the track-change error path; the normal error handler will skip to the next.
+      finishCrossfade(run)
+      if (usePlayer.getState().loading || usePlayer.getState().failing) {
+        handleTrackError()
+      }
+    }
+  }, CROSSFADE_START_TIMEOUT_MS)
+}
+
+/** Finishes a crossfade: the incoming track becomes the live one, the old one is unloaded. */
+function finishCrossfade(run: CrossfadeRun): void {
+  if (run.done) return
+  run.done = true
+  if (run.timer) clearInterval(run.timer)
+  if (run.timeout) clearTimeout(run.timeout)
+  if (crossfade === run) crossfade = null
+  const toEl = run.toEl
+  try {
+    run.fromEl.pause()
+  } catch {}
+  run.fromEl.volume = playbackVolume()
+  run.fromEl.removeAttribute('src')
+  try {
+    run.fromEl.load()
+  } catch {}
+  // The incoming element now has the live source: swap so `engine.active` is that element.
+  if (engine.inactive === toEl) engine.swap()
+  engine.active.volume = playbackVolume()
+  usePlayer.setState({ crossfading: false, isPlaying: !engine.active.paused, loading: false })
+}
+
+/**
+ * The "crossfade next": works like loadTrack() but uses the inactive element for the new
+ * track, so the old track keeps playing while the new one fades in.
+ */
+function crossfadeNext(run: CrossfadeRun, auto: boolean): boolean {
+  const st = usePlayer.getState()
+  const idx = nextIndex(st, auto)
+  if (idx < 0) {
+    cancelCrossfade(false)
+    return false
+  }
+  const song = st.queue[idx]
+  if (!isPlayableLocal(song)) {
+    // Stream-only or missing local path: no crossfade possible, do the normal change.
+    cancelCrossfade(false)
+    loadTrack(song, true)
+    return false
+  }
+  loadToken++
+  run.token = loadToken
+  const token = loadToken
+  clearRestoreMetaHandler()
+  accumulatePlayTime()
+  recordListen()
+  preloader.removeAttribute('src')
+  resetListenState(song.id)
+  crossfadeDone = true
+  usePlayer.setState({ index: idx, current: song, currentTime: 0, duration: song.duration || 0, error: null, loading: true, isPlaying: true, failing: false })
+  const toEl = run.toEl
+  toEl.volume = 0
+  toEl.src = mediaUrl(song.path) || ''
+  toEl.load()
+  void (async () => {
+    try {
+      await engine.resumeContext()
+      if (token !== loadToken || run.done) return
+      await toEl.play()
+    } catch (err) {
+      const name = (err as Error).name
+      if (name === 'AbortError' || name === 'NotAllowedError') return
+      if (token !== loadToken) return
+      // Incoming track cannot play: stop the fade, let the normal error handler skip onward.
+      cancelCrossfade(true)
+      handleTrackError()
+    }
+  })()
+  persistResume()
+  return true
+}
+
 function loadTrack(song: Song, autoplay: boolean): void {
+  // A manual track change or new play selection always cancels a crossfade in progress.
+  if (crossfade) cancelCrossfade(false)
+  crossfadeDone = false
   loadToken++
   const token = loadToken
   trackFailed = false
@@ -179,7 +391,11 @@ function loadTrack(song: Song, autoplay: boolean): void {
   recordListen()
   preloader.removeAttribute('src')
   resetListenState(isPlayableLocal(song) ? song.id : null)
-  usePlayer.setState({ current: song, currentTime: 0, duration: song.duration || 0, error: null, loading: true, isPlaying: false, failing: false })
+  // Make sure the inactive element is stopped and free before the live element is reused.
+  unloadElement(engine.inactive)
+  usePlayer.setState({ current: song, currentTime: 0, duration: song.duration || 0, error: null, loading: true, isPlaying: false, failing: false, crossfading: false })
+  const el = engine.active
+  el.volume = playbackVolume()
   if (!isPlayableLocal(song)) {
     unloadAudio()
     usePlayer.setState({ loading: false, error: null, isPlaying: false })
@@ -189,8 +405,8 @@ function loadTrack(song: Song, autoplay: boolean): void {
     }
     return
   }
-  audio.src = mediaUrl(song.path) || ''
-  audio.load()
+  el.src = mediaUrl(song.path) || ''
+  el.load()
   if (autoplay) void startPlayback(token)
   else usePlayer.setState({ loading: false })
   persistResume()
@@ -202,9 +418,11 @@ function loadTrack(song: Song, autoplay: boolean): void {
  * a few consecutive failures so a queue of broken files does not loop.
  */
 function handleTrackError(): void {
-  if (!audio.src || audio.src === 'about:blank') return
+  const active = engine.active
+  if (!active.src || active.src === 'about:blank') return
   const st = usePlayer.getState()
   if (st.failing) return
+  if (crossfade) cancelCrossfade(false)
   trackFailed = true
   consecutiveFailures++
   const name = st.current?.title || 'This track'
@@ -214,19 +432,117 @@ function handleTrackError(): void {
     failing: false,
     error: `“${name}” could not be played. The file may be missing or in an unsupported format.`
   })
-  const { queue, index } = st
-  const canContinue = queue.length > 1 && consecutiveFailures <= 3
+  const canContinue = st.queue.length > 1 && consecutiveFailures <= 3
   if (canContinue) {
-    const nextIndex = index + 1 < queue.length ? index + 1 : 0
-    const next = queue[nextIndex]
+    const idx = nextIndex(st, true)
+    const next = idx >= 0 ? st.queue[idx] : null
     if (next && next.id !== st.current?.id) {
-      usePlayer.setState({ index: nextIndex })
       const failuresBefore = consecutiveFailures
+      usePlayer.setState({ index: idx })
       loadTrack(next, true)
+      consecutiveFailures = failuresBefore
+      trackFailed = false
+    } else if (next && st.queue.length > 1) {
+      // Repeat one on a broken track: go to the following track instead of looping on the error.
+      const following = (st.index + 1) % st.queue.length
+      const failuresBefore = consecutiveFailures
+      usePlayer.setState({ index: following })
+      loadTrack(st.queue[following], true)
       consecutiveFailures = failuresBefore
       trackFailed = false
     }
   }
+}
+
+function queueState(): { queue: Song[]; baseQueue: Song[]; index: number; shuffle: boolean; repeat: RepeatMode } {
+  const st = usePlayer.getState()
+  return { queue: st.queue, baseQueue: st.baseQueue, index: st.index, shuffle: st.shuffle, repeat: st.repeat }
+}
+
+const songId = (s: Song): number => s.id
+
+/** Starts a crossfade at the right moment, if one is enabled and possible. Called on timeupdate. */
+function maybeCrossfade(): void {
+  if (crossfade || crossfadeDone) return
+  const st = usePlayer.getState()
+  const seconds = crossfadeSetting()
+  if (seconds <= 0) return
+  if (!st.isPlaying || st.loading || st.failing || st.error || st.sleepAtTrackEnd) return
+  if (!isPlayableLocal(st.current)) return
+  const el = engine.active
+  if (el.paused || el.readyState < 2) return
+  // Only start when there is a real next track to fade to.
+  const idx = nextIndex(st, st.repeat !== 'one')
+  if (idx < 0 || (st.repeat === 'one' && st.queue.length <= 1)) return
+  if (st.repeat === 'one') {
+    // Repeat one has the same track next: short fade down and up by reloading the same track.
+    if (!shouldStartCrossfade(el.currentTime, el.duration || st.duration, crossfadeSeconds(seconds, el.duration || st.duration))) return
+    beginRepeatOneCrossfade(seconds)
+    return
+  }
+  const next = st.queue[idx]
+  if (!isPlayableLocal(next)) return
+  const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : st.duration
+  const fade = crossfadeSeconds(seconds, dur)
+  if (!shouldStartCrossfade(el.currentTime, dur, fade)) return
+  beginCrossfade(fade, true)
+}
+
+/** Repeat one with crossfade: fade out, restart the same track on the other element, fade in. */
+function beginRepeatOneCrossfade(seconds: number): void {
+  const st = usePlayer.getState()
+  const song = st.current
+  if (!song || !isPlayableLocal(song)) return
+  const fromEl = engine.active
+  const toEl = engine.inactive
+  crossfadeDone = true
+  const dur = Number.isFinite(fromEl.duration) && fromEl.duration > 0 ? fromEl.duration : st.duration
+  const fade = crossfadeSeconds(seconds, dur)
+  if (fade <= 0) return
+  const run: CrossfadeRun = {
+    token: loadToken,
+    fromEl,
+    toEl,
+    startedAt: Date.now(),
+    durationMs: fade * 1000,
+    fromVolume: clamp01(fromEl.volume),
+    targetVolume: playbackVolume(),
+    timer: null,
+    timeout: null,
+    done: false
+  }
+  accumulatePlayTime()
+  recordListen(true)
+  resetListenState(song.id)
+  playStartedAt = Date.now()
+  toEl.volume = 0
+  toEl.src = mediaUrl(song.path) || ''
+  toEl.load()
+  const token = loadToken
+  void (async () => {
+    try {
+      await engine.resumeContext()
+      if (token !== loadToken || run.done) return
+      await toEl.play()
+    } catch (err) {
+      if ((err as Error).name === 'AbortError' || (err as Error).name === 'NotAllowedError') return
+      cancelCrossfade(true)
+    }
+  })()
+  crossfade = run
+  usePlayer.setState({ crossfading: true, currentTime: 0 })
+  const tick = (): void => {
+    if (crossfade !== run || run.done) return
+    const p = Math.min(1, (Date.now() - run.startedAt) / run.durationMs)
+    fromEl.volume = clamp01(run.fromVolume * fadeOutGain(p))
+    toEl.volume = clamp01(run.targetVolume * fadeInGain(p))
+    if (p >= 1) finishCrossfade(run)
+  }
+  run.timer = setInterval(tick, CROSSFADE_TICK_MS)
+  run.timeout = setTimeout(() => {
+    if (crossfade !== run || run.done) return
+    if (run.toEl.paused || run.toEl.readyState < 2) finishCrossfade(run)
+  }, CROSSFADE_START_TIMEOUT_MS)
 }
 
 export const usePlayer = create<PlayerState>()((set, get) => ({
@@ -246,6 +562,7 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
   sleepAtTrackEnd: false,
   error: null,
   failing: false,
+  crossfading: false,
 
   playQueue(songs, startIndex = 0, opts = {}) {
     if (!songs.length) return
@@ -255,8 +572,9 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     let queue = songs
     let index = start
     if (shuffleOn) {
-      queue = [first, ...shuffleArray(songs.filter((_, i) => i !== start))]
-      index = 0
+      const r = shuffleWithFirst(songs, start, songId)
+      queue = r.queue
+      index = r.index
     }
     set({ baseQueue: songs, queue, index, shuffle: shuffleOn })
     loadTrack(first, true)
@@ -267,57 +585,54 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
   },
 
   addToQueue(song, playNext = false) {
-    const { queue, index, baseQueue } = get()
-    if (!queue.length) {
+    const st = get()
+    if (!st.queue.length) {
       get().playQueue([song], 0)
       return
     }
-    const newQueue = [...queue]
-    const insertAt = playNext ? index + 1 : newQueue.length
-    newQueue.splice(insertAt, 0, song)
-    set({ queue: newQueue, baseQueue: [...baseQueue, song], index })
+    set(addToQueueState(queueState(), song, playNext, songId))
     useUI.getState().toast(playNext ? `“${song.title}” plays next.` : `“${song.title}” added to the queue.`, 'success')
   },
 
   removeFromQueue(i) {
-    const { queue, index, baseQueue } = get()
-    if (i < 0 || i >= queue.length) return
-    const removed = queue[i]
-    const newQueue = queue.filter((_, idx) => idx !== i)
-    let newIndex = index
-    if (i < index) newIndex = index - 1
-    else if (i === index) {
-      if (!newQueue.length) {
-        loadToken++
-        accumulatePlayTime()
-        recordListen()
-        resetListenState(null)
-        set({ queue: [], baseQueue: [], index: 0 })
-        unloadAudio()
-        set({ current: null, isPlaying: false, loading: false, currentTime: 0, duration: 0 })
-        return
-      }
-      newIndex = Math.min(index, newQueue.length - 1)
-      set({ queue: newQueue, baseQueue: baseQueue.filter((s) => s.id !== removed?.id || newQueue.some((n) => n.id === s.id)), index: newIndex })
-      loadTrack(newQueue[newIndex], get().isPlaying)
+    const removed = get().queue[i]
+    const result = removeFromQueueState(queueState(), i, songId)
+    if (!result) return
+    const { currentRemoved, ...next } = result
+    if (!next.queue.length) {
+      cancelCrossfade(false)
+      loadToken++
+      accumulatePlayTime()
+      recordListen()
+      resetListenState(null)
+      set({ ...next, current: null, isPlaying: false, loading: false, currentTime: 0, duration: 0 })
+      unloadAudio()
+      useUI.getState().toast(removed ? `“${removed.title}” removed. The queue is now empty.` : 'Queue cleared.', 'info')
       return
     }
-    set({ queue: newQueue, baseQueue: baseQueue.filter((s) => s.id !== removed?.id || newQueue.some((n) => n.id === s.id)), index: newIndex })
+    if (currentRemoved) {
+      // The playing track was removed: the item that slid into its place plays now.
+      set(next)
+      loadTrack(next.queue[next.index], get().isPlaying)
+    } else {
+      set(next)
+    }
+    if (removed) useUI.getState().toast(`“${removed.title}” removed from the queue.`, 'info')
   },
 
   reorderQueue(from, to) {
-    const { queue, index } = get()
-    if (from === to || from < 0 || to < 0 || from >= queue.length || to >= queue.length) return
-    const currentId = queue[index]?.id
-    const next = [...queue]
-    const [moved] = next.splice(from, 1)
-    next.splice(to, 0, moved)
-    set({ queue: next, baseQueue: next, index: Math.max(0, next.findIndex((s) => s.id === currentId)) })
+    const result = reorderQueueState(queueState(), from, to, songId)
+    if (!result) return
+    set(result)
   },
 
   clearQueue() {
-    const { current } = get()
-    set({ queue: current ? [current] : [], baseQueue: current ? [current] : [], index: 0 })
+    const { current, queue } = get()
+    if (!queue.length && !current) return
+    const dropped = Math.max(0, queue.length - (current ? 1 : 0))
+    cancelCrossfade(false)
+    set(clearQueueState(current))
+    useUI.getState().toast(dropped > 0 ? `Queue cleared. “${current?.title || 'The current track'}” keeps playing.` : 'Queue is already empty.', 'info')
   },
 
   jumpTo(i) {
@@ -334,7 +649,10 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
 
   play() {
     const { current } = get()
-    if (!current) return
+    if (!current) {
+      useUI.getState().toast('Nothing to play. Choose a song or add one to the queue.', 'info')
+      return
+    }
     if (!isPlayableLocal(current)) {
       loadTrack(current, false)
       return
@@ -344,57 +662,69 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
       loadTrack(current, true)
       return
     }
-    if (!audio.src && current.path) audio.src = mediaUrl(current.path) || ''
+    const el = engine.active
+    if (!el.src && current.path) el.src = mediaUrl(current.path) || ''
     const token = loadToken
     void startPlayback(token)
   },
 
   pause() {
-    audio.pause()
+    if (crossfade && !crossfade.done) {
+      // Pausing in the middle of a crossfade: the incoming track is the current one, so keep
+      // the fade state but stop both elements. Resuming finishes from the same point.
+      engine.active.pause()
+      engine.inactive.pause()
+      return
+    }
+    engine.active.pause()
   },
 
   next(auto = false) {
-    const { queue, index, repeat, current } = get()
-    if (!queue.length) return
-    if (auto && repeat === 'one' && isPlayableLocal(current)) {
+    const st = get()
+    if (!st.queue.length) return
+    // A skip during a crossfade cancels it and does a clean single-element change: no overlap.
+    if (crossfade) cancelCrossfade(false)
+    if (auto && st.repeat === 'one' && isPlayableLocal(st.current)) {
+      const el = engine.active
       try {
-        audio.currentTime = 0
+        el.currentTime = 0
       } catch {}
-      resetListenState(current?.id ?? null)
+      resetListenState(st.current?.id ?? null)
       playStartedAt = Date.now()
       const token = loadToken
       void startPlayback(token)
       return
     }
-    if (auto && repeat === 'one') {
-      loadTrack(current as Song, true)
+    if (auto && st.repeat === 'one') {
+      loadTrack(st.current as Song, true)
       return
     }
-    let nextIndex = index + 1
-    if (nextIndex >= queue.length) {
-      if (repeat === 'all' || !auto) nextIndex = 0
-      else {
-        set({ isPlaying: false, currentTime: current?.duration || get().duration })
-        return
-      }
+    const idx = nextIndex(st, auto)
+    if (idx < 0) {
+      // End of the queue with repeat off: stop cleanly at the end of the last track.
+      set({ isPlaying: false, currentTime: st.current?.duration || get().duration })
+      crossfadeDone = true
+      return
     }
-    set({ index: nextIndex })
-    loadTrack(queue[nextIndex], true)
+    set({ index: idx })
+    loadTrack(st.queue[idx], true)
   },
 
   prev() {
-    const { queue, index } = get()
-    if (!queue.length) return
-    if (audio.currentTime > 3 && !get().current?.streamOnly) {
+    const st = get()
+    if (!st.queue.length) return
+    if (crossfade) cancelCrossfade(false)
+    const el = engine.active
+    const { index, restart } = prevIndex(st, st.current?.streamOnly ? 0 : el.currentTime)
+    if (restart) {
       try {
-        audio.currentTime = 0
+        el.currentTime = 0
       } catch {}
       set({ currentTime: 0 })
       return
     }
-    const prevIndex = index - 1 < 0 ? queue.length - 1 : index - 1
-    set({ index: prevIndex })
-    loadTrack(queue[prevIndex], true)
+    set({ index })
+    loadTrack(st.queue[index], true)
   },
 
   seek(time) {
@@ -402,36 +732,47 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     if (!current || current.streamOnly) return
     const clamped = Math.max(0, Math.min(Math.max(0, duration || current.duration || 0), time))
     try {
-      if (audio.readyState >= 1) audio.currentTime = clamped
+      if (engine.active.readyState >= 1) engine.active.currentTime = clamped
     } catch {}
     set({ currentTime: clamped })
   },
 
   setVolume(v) {
     const vol = clamp01(v)
-    audio.volume = vol
-    if (vol > 0 && audio.muted) audio.muted = false
-    set({ volume: vol, muted: audio.muted })
+    set({ volume: vol, muted: vol > 0 ? false : get().muted })
+    if (vol > 0) engine.active.muted = false
+    // During a crossfade both elements are in use: the fade controller keeps the curve.
+    if (crossfade && !crossfade.done) {
+      crossfade.targetVolume = playbackVolume()
+    } else {
+      engine.active.muted = get().muted
+      engine.active.volume = playbackVolume()
+    }
     if (volumeTimer) clearTimeout(volumeTimer)
     volumeTimer = setTimeout(() => void useSettings.getState().update({ volume: vol }).catch(() => {}), 250)
   },
 
   toggleMute() {
-    audio.muted = !audio.muted
-    set({ muted: audio.muted })
+    const muted = !get().muted
+    set({ muted })
+    if (crossfade && !crossfade.done) {
+      crossfade.targetVolume = muted ? 0 : clamp01(get().volume)
+      crossfade.fromEl.muted = muted
+    } else {
+      engine.active.muted = muted
+    }
   },
 
   toggleShuffle() {
-    const { shuffle, queue, baseQueue, index } = get()
-    if (!shuffle) {
-      const cur = queue[index]
-      const rest = queue.filter((_, i) => i !== index)
-      set({ shuffle: true, queue: cur ? [cur, ...shuffleArray(rest)] : shuffleArray(queue), baseQueue: baseQueue.length ? baseQueue : queue, index: 0 })
+    const st = get()
+    if (!st.shuffle) {
+      const r = shuffleWithFirst(st.queue, st.index, songId)
+      set({ shuffle: true, queue: r.queue, index: r.index, baseQueue: st.baseQueue.length ? st.baseQueue : st.queue })
+      useUI.getState().toast('Shuffle on.', 'info')
     } else {
-      const cur = queue[index]
-      const restored = baseQueue.length ? baseQueue : queue
-      const idx = cur ? restored.findIndex((s) => s.id === cur.id) : 0
-      set({ shuffle: false, queue: restored, index: Math.max(0, idx) })
+      const r = unshuffle(queueState(), songId)
+      set({ shuffle: false, queue: r.queue, index: r.index })
+      useUI.getState().toast('Shuffle off.', 'info')
     }
   },
 
@@ -439,6 +780,63 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     const order: RepeatMode[] = ['off', 'all', 'one']
     const next = order[(order.indexOf(get().repeat) + 1) % order.length]
     set({ repeat: next })
+    useUI.getState().toast(next === 'off' ? 'Repeat off.' : next === 'all' ? 'Repeat all.' : 'Repeat one.', 'info')
+  },
+
+  setRepeat(mode) {
+    if (get().repeat === mode) return
+    set({ repeat: mode })
+    useUI.getState().toast(mode === 'off' ? 'Repeat off.' : mode === 'all' ? 'Repeat all.' : 'Repeat one.', 'info')
+  },
+
+  async saveQueueAsPlaylist(name) {
+    const st = get()
+    if (!st.queue.length) {
+      useUI.getState().toast('The queue is empty. Add songs before saving it.', 'info')
+      return
+    }
+    try {
+      const playlists = await window.auralis.playlists.list()
+      const existing = (playlists || []).map((p) => p.name)
+      const basedOn = st.queue[st.index]?.title || 'Queue'
+      const finalName = (name || defaultQueueName(basedOn, Date.now(), existing)).trim() || 'Queue'
+      // Save in playing order, without duplicate songs (a playlist holds each song once).
+      const seen = new Set<number>()
+      const ids: number[] = []
+      for (const s of st.queue) {
+        if (seen.has(s.id)) continue
+        seen.add(s.id)
+        ids.push(s.id)
+      }
+      const created = await window.auralis.playlists.create(finalName, ids)
+      const entry: RecentQueue = { playlistId: created.id, name: created.name, songIds: ids, at: Date.now() }
+      const recent = addRecentQueue(useSettings.getState().settings?.recentQueues || [], entry)
+      await useSettings.getState().update({ recentQueues: recent })
+      useUI.getState().toast(`Queue saved as playlist “${created.name}”.`, 'success')
+    } catch (err) {
+      useUI.getState().toast(`Could not save the queue: ${(err as Error).message || 'unknown error'}`, 'error')
+    }
+  },
+
+  async restoreRecentQueue(entry) {
+    try {
+      const all = await window.auralis.playlists.list()
+      const playlist = (all || []).find((p) => p.id === entry.playlistId)
+      // Missing files stay in the saved list but are skipped: they cannot play.
+      const songs = (playlist?.songs || []).filter((s) => !s.missing)
+      if (!songs.length) {
+        useUI.getState().toast('That saved queue has no songs left in your library.', 'info')
+        return
+      }
+      // Keep the saved order from the recent entry, then any song added to the playlist since.
+      const order = new Map(entry.songIds.map((id, i) => [id, i]))
+      const ordered = [...songs].sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9))
+      get().playQueue(ordered, 0)
+      await useSettings.getState().update({ recentQueues: addRecentQueue(useSettings.getState().settings?.recentQueues || [], { ...entry, at: Date.now() }) })
+      useUI.getState().toast(`Queue restored from “${entry.name}”.`, 'success')
+    } catch (err) {
+      useUI.getState().toast(`Could not restore the queue: ${(err as Error).message || 'unknown error'}`, 'error')
+    }
   },
 
   setSleepTimer(minutes) {
@@ -472,7 +870,7 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
 
   restoreSession(songs, settings) {
     set({ volume: settings.volume, muted: false })
-    audio.volume = settings.volume
+    engine.active.volume = settings.volume
     if (!settings.resumePlayback || !settings.lastTrackId) return
     const song = songs.find((s) => s.id === settings.lastTrackId)
     if (!song || !isPlayableLocal(song)) return
@@ -481,20 +879,21 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     clearRestoreMetaHandler()
     resetListenState(song.id)
     set({ current: song, queue: [song], baseQueue: [song], index: 0, currentTime: pos, duration: song.duration || 0, loading: true, error: null })
-    audio.src = mediaUrl(song.path) || ''
+    const el = engine.active
+    el.src = mediaUrl(song.path) || ''
     const targetSongId = song.id
     // Listener is removed on metadata load, on track switch, and before quit to avoid leaks.
     const onMeta = (): void => {
       clearRestoreMetaHandler()
       if (usePlayer.getState().current?.id !== targetSongId) return
       try {
-        audio.currentTime = pos
+        el.currentTime = pos
       } catch {}
       usePlayer.setState({ loading: false })
     }
     restoreMetaHandler = onMeta
-    audio.addEventListener('loadedmetadata', onMeta)
-    audio.load()
+    el.addEventListener('loadedmetadata', onMeta)
+    el.load()
   },
 
   syncSong(song) {
@@ -506,76 +905,111 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     })
   },
 
-  removeSong(songId) {
-    const { current, queue, baseQueue, index } = get()
-    if (current?.id === songId) {
+  removeSong(songIdToRemove) {
+    const result = removeSongFromQueue(queueState(), songIdToRemove, songId)
+    if (result.wasCurrent) {
+      cancelCrossfade(false)
       loadToken++
       accumulatePlayTime()
       recordListen()
       resetListenState(null)
       unloadAudio()
-      set({ current: null, isPlaying: false, loading: false, currentTime: 0, duration: 0 })
+      set({ ...result, current: null, isPlaying: false, loading: false, currentTime: 0, duration: 0 })
+      return
     }
-    const nextQueue = queue.filter((s) => s.id !== songId)
-    set({ queue: nextQueue, baseQueue: baseQueue.filter((s) => s.id !== songId), index: Math.max(0, Math.min(index, nextQueue.length - 1)) })
+    set(result)
   }
 }))
 
 // ---------- Audio element event wiring ----------
+// Both elements can be live (one per element during a crossfade). Only the live element's
+// events drive the player state; the other element is the incoming or outgoing track.
 
-audio.addEventListener('timeupdate', () => {
-  usePlayer.setState({ currentTime: audio.currentTime })
-  preloadNext()
-})
-const syncDuration = (): void => {
-  if (Number.isFinite(audio.duration) && audio.duration > 0) usePlayer.setState({ duration: audio.duration })
-}
-audio.addEventListener('loadedmetadata', syncDuration)
-audio.addEventListener('durationchange', syncDuration)
-audio.addEventListener('play', () => usePlayer.setState({ isPlaying: true, error: null, loading: false }))
-audio.addEventListener('playing', () => {
-  // Start counting listened time at playback start; startPlayback() sets this before play()
-  // is called, so a track skipped before its first 'playing' event still records the time it played.
-  if (playStartedAt === 0) playStartedAt = Date.now()
-  consecutiveFailures = 0
-  usePlayer.setState({ loading: false, isPlaying: true })
-})
-audio.addEventListener('waiting', () => usePlayer.setState({ loading: true }))
-audio.addEventListener('canplay', () => usePlayer.setState({ loading: false }))
-audio.addEventListener('pause', () => {
-  usePlayer.setState({ isPlaying: false })
-  const st = usePlayer.getState()
-  // Ignore pause events fired while a different track is being loaded.
-  if (st.current && (playingSongId === null || st.current.id === playingSongId)) {
+function wireElement(el: HTMLAudioElement, isLive: () => boolean): void {
+  el.addEventListener('timeupdate', () => {
+    if (!isLive()) {
+      // During a crossfade the outgoing element still reports time; ignore it.
+      return
+    }
+    usePlayer.setState({ currentTime: el.currentTime })
+    preloadNext()
+    maybeCrossfade()
+  })
+  const syncDuration = (): void => {
+    if (!isLive()) return
+    if (Number.isFinite(el.duration) && el.duration > 0) usePlayer.setState({ duration: el.duration })
+  }
+  el.addEventListener('loadedmetadata', syncDuration)
+  el.addEventListener('durationchange', syncDuration)
+  el.addEventListener('play', () => {
+    if (!isLive() && !(crossfade && el === crossfade.toEl)) return
+    usePlayer.setState({ isPlaying: true, error: null, loading: false })
+  })
+  el.addEventListener('playing', () => {
+    if (!isLive() && !(crossfade && el === crossfade.toEl)) return
+    if (playStartedAt === 0) playStartedAt = Date.now()
+    consecutiveFailures = 0
+    usePlayer.setState({ loading: false, isPlaying: true })
+  })
+  el.addEventListener('waiting', () => {
+    if (isLive()) usePlayer.setState({ loading: true })
+  })
+  el.addEventListener('canplay', () => {
+    if (isLive()) usePlayer.setState({ loading: false })
+  })
+  el.addEventListener('pause', () => {
+    if (!isLive()) return
+    if (crossfade && el === crossfade.fromEl) return
+    usePlayer.setState({ isPlaying: false })
+    const st = usePlayer.getState()
+    // Ignore pause events fired while a different track is being loaded.
+    if (st.current && (playingSongId === null || st.current.id === playingSongId)) {
+      accumulatePlayTime()
+      recordListen()
+      if (el.currentTime > 0 && el.currentTime < (st.duration || st.current.duration)) persistResume()
+    }
+  })
+  el.addEventListener('ended', () => {
+    if (!isLive()) return
+    if (crossfade && el === crossfade.fromEl) return
+    const st = usePlayer.getState()
     accumulatePlayTime()
-    recordListen()
-    if (audio.currentTime > 0 && audio.currentTime < (st.duration || st.current.duration)) persistResume()
-  }
-})
-audio.addEventListener('ended', () => {
-  const st = usePlayer.getState()
-  accumulatePlayTime()
-  if (st.sleepAtTrackEnd) {
+    if (st.sleepAtTrackEnd) {
+      recordListen(true)
+      usePlayer.setState({ isPlaying: false, sleepAtTrackEnd: false })
+      useUI.getState().toast('Sleep timer ended playback.', 'info')
+      return
+    }
     recordListen(true)
-    usePlayer.setState({ isPlaying: false, sleepAtTrackEnd: false })
-    useUI.getState().toast('Sleep timer ended playback.', 'info')
-    return
-  }
-  recordListen(true)
-  st.next(true)
-})
-audio.addEventListener('error', () => {
-  handleTrackError()
-})
+    st.next(true)
+  })
+  el.addEventListener('error', () => {
+    if (isLive()) {
+      handleTrackError()
+    } else if (crossfade && el === crossfade.toEl) {
+      // Incoming crossfade track failed: stop the fade and move on with the normal error path.
+      cancelCrossfade(true)
+      handleTrackError()
+    }
+  })
+}
+
+// `engine.active` decides liveness. During a crossfade the incoming element is `engine.inactive`
+// but should still report its loading/playing state; errors there are handled above.
+wireElement(engine.audio, () => engine.active === engine.audio)
+wireElement(engine.other, () => engine.active === engine.other)
 
 /** Stops audio immediately when the window is closing so sound never continues after quit. */
 export function stopPlaybackForShutdown(): void {
   loadToken++
   clearRestoreMetaHandler()
+  cancelCrossfade(false)
   try {
-    audio.pause()
-    audio.removeAttribute('src')
-    audio.load()
+    for (const el of [engine.audio, engine.other]) {
+      el.pause()
+      el.removeAttribute('src')
+      el.load()
+    }
     preloader.removeAttribute('src')
   } catch {}
   if (resumeTimer) clearTimeout(resumeTimer)
