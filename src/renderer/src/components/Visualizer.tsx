@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react'
+import type { VisualizerStyle } from '@shared/player-extra'
 import { engine } from '../lib/audio'
 import { motionReduced } from '../store/settings'
 
-export type VisualizerStyle = 'bars' | 'wave' | 'circular' | 'spectrum'
+export type { VisualizerStyle }
 
 interface VisualizerProps {
   style?: VisualizerStyle
@@ -21,7 +22,8 @@ function readAccent(): [number, number, number] {
 
 /**
  * Canvas audio visualiser driven by the real AnalyserNode. When nothing is playing it
- * falls back to a calm idle animation so the UI never looks dead.
+ * falls back to a calm idle animation so the UI never looks dead. The render loop pauses
+ * while the window is hidden and does not run when there is nothing to draw.
  */
 export function Visualizer({ style = 'bars', active = false, className, height = 160, showIdle = true }: VisualizerProps): React.JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -36,6 +38,7 @@ export function Visualizer({ style = 'bars', active = false, className, height =
     const freq = new Uint8Array(new ArrayBuffer(256))
     const wave = new Uint8Array(new ArrayBuffer(512))
     let raf = 0
+    let running = false
     let width = 0
     let heightPx = 0
     let accent = readAccent()
@@ -57,6 +60,10 @@ export function Visualizer({ style = 'bars', active = false, className, height =
 
     let barGradient: CanvasGradient | null = null
     const draw = (): void => {
+      if (document.hidden) {
+        running = false
+        return
+      }
       frame++
       if (frame % 60 === 0) {
         accent = readAccent()
@@ -68,8 +75,8 @@ export function Visualizer({ style = 'bars', active = false, className, height =
       const hasAudio = activeRef.current && engine.getAnalyser() !== null
       const gotFreq = hasAudio ? engine.getSpectrum(freq) : false
       const gotWave = hasAudio ? engine.getWaveform(wave) : false
-      // Skip work when hidden, and draw idle decoration at ~30fps to save CPU/GPU.
-      if (document.hidden || (!gotFreq && !gotWave && showIdle && frame % 2 === 1)) {
+      // Idle decoration is drawn at ~30fps to save CPU/GPU.
+      if (!gotFreq && !gotWave && showIdle && frame % 2 === 1) {
         raf = requestAnimationFrame(draw)
         return
       }
@@ -80,7 +87,7 @@ export function Visualizer({ style = 'bars', active = false, className, height =
         return
       }
 
-      const idle = (i: number, n: number): number => {
+      const idle = (i: number): number => {
         if (reduced) return 0.25
         return (Math.sin(t * 1.6 + i * 0.35) * 0.5 + 0.5) * (0.35 + 0.25 * Math.sin(t * 0.7 + i * 0.12))
       }
@@ -104,7 +111,7 @@ export function Visualizer({ style = 'bars', active = false, className, height =
             v = (freq[idx] ?? 0) / 255
             v = Math.pow(v, 1.35)
           } else {
-            v = idle(i, count) * 0.55
+            v = idle(i) * 0.55
           }
           const prev = peaks[i] ?? 0
           const peak = Math.max(v, prev - 0.012)
@@ -129,6 +136,66 @@ export function Visualizer({ style = 'bars', active = false, className, height =
             ctx.roundRect(x, py, w, 2, 1)
             ctx.fill()
           }
+        }
+      } else if (style === 'mirror') {
+        // Mirrored bars around a centre line.
+        const count = 56
+        const barW = width / count
+        const cy = heightPx / 2
+        if (!barGradient) {
+          const grad = ctx.createLinearGradient(0, 0, 0, heightPx)
+          grad.addColorStop(0, `rgba(${r},${g},${b},0.35)`)
+          grad.addColorStop(0.5, `rgba(${Math.min(255, r + 50)},${Math.min(255, g + 40)},255,0.95)`)
+          grad.addColorStop(1, `rgba(${r},${g},${b},0.35)`)
+          barGradient = grad
+        }
+        ctx.fillStyle = barGradient
+        for (let i = 0; i < count; i++) {
+          let v: number
+          if (gotFreq) {
+            const idx = Math.floor(Math.pow(i / count, 1.5) * 140) + 2
+            v = Math.pow((freq[idx] ?? 0) / 255, 1.3)
+          } else {
+            v = idle(i) * 0.6
+          }
+          const half = Math.max(2, v * (heightPx / 2 - 6))
+          const x = i * barW + barW * 0.16
+          const w = Math.max(1, barW * 0.68)
+          ctx.beginPath()
+          ctx.roundRect(x, cy - half, w, half * 2, Math.min(w / 2, 4))
+          ctx.fill()
+        }
+        ctx.fillStyle = 'rgba(255,255,255,0.12)'
+        ctx.fillRect(0, cy - 0.5, width, 1)
+      } else if (style === 'particles') {
+        // A soft glowing ring with frequency-driven dots around it.
+        const cx = width / 2
+        const cy = heightPx / 2
+        const base = Math.max(8, Math.min(width, heightPx) * 0.18)
+        const dots = 64
+        const span = Math.max(8, Math.min(width, heightPx) * 0.22)
+        const bass = gotFreq ? (freq[4] ?? 0) / 255 : idle(0) * 0.5
+        ctx.beginPath()
+        ctx.arc(cx, cy, base * (0.82 + bass * 0.35), 0, Math.PI * 2)
+        ctx.fillStyle = `rgba(${r},${g},${b},0.12)`
+        ctx.fill()
+        for (let i = 0; i < dots; i++) {
+          let v: number
+          if (gotFreq) {
+            const idx = Math.floor(Math.pow(i / dots, 1.3) * 120) + 2
+            v = Math.pow((freq[idx] ?? 0) / 255, 1.25)
+          } else {
+            v = idle(i) * 0.5
+          }
+          const angle = (i / dots) * Math.PI * 2 + (reduced ? 0 : t * 0.12)
+          const dist = base + (gotFreq ? Math.sin(t * 2 + i) * 2 : 0) + v * span
+          const x = cx + Math.cos(angle) * dist
+          const y = cy + Math.sin(angle) * dist
+          const dotR = 1.4 + v * 2.6
+          ctx.beginPath()
+          ctx.arc(x, y, dotR, 0, Math.PI * 2)
+          ctx.fillStyle = `rgba(${Math.min(255, r + 30 + i * 2)},${Math.min(255, g + 40)},${Math.min(255, b + i * 2)},${0.35 + v * 0.55})`
+          ctx.fill()
         }
       } else if (style === 'wave') {
         const n = 128
@@ -172,7 +239,7 @@ export function Visualizer({ style = 'bars', active = false, className, height =
             const idx = Math.floor(Math.pow(i / bars, 1.2) * 80) + 2
             v = Math.pow((freq[idx] ?? 0) / 255, 1.3)
           } else {
-            v = idle(i, bars) * 0.5
+            v = idle(i) * 0.5
           }
           const len = 4 + v * Math.min(width, heightPx) * 0.2
           const x1 = cx + Math.cos(angle) * radius
@@ -196,12 +263,28 @@ export function Visualizer({ style = 'bars', active = false, className, height =
 
       raf = requestAnimationFrame(draw)
     }
-    raf = requestAnimationFrame(draw)
-    return () => {
-      cancelAnimationFrame(raf)
-      ro.disconnect()
+    const start = (): void => {
+      if (running) return
+      running = true
+      raf = requestAnimationFrame(draw)
     }
-  }, [style, showIdle])
+    const stop = (): void => {
+      running = false
+      cancelAnimationFrame(raf)
+    }
+    const onVisibility = (): void => {
+      if (document.hidden) stop()
+      else start()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    // No loop at all when the visualiser is disabled and idle decoration is off.
+    if (activeRef.current || showIdle) start()
+    return () => {
+      stop()
+      ro.disconnect()
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [style, showIdle, active])
 
   return <canvas ref={canvasRef} className={className} style={{ width: '100%', height }} aria-hidden="true" />
 }

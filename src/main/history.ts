@@ -6,34 +6,45 @@ import type { HistoryEntry, ListeningStats } from '../shared/types'
 export class HistoryManager {
   constructor(private db: Db) {}
 
-  record(songId: number, durationPlayed: number): void {
+  /**
+   * Records one listen. Insert + play_count update happen in one transaction so an
+   * interruption can never leave the two out of step. synced marks entries that came from another device.
+   */
+  record(songId: number, durationPlayed: number, synced = false): void {
     const song = this.db.get<{ id: number }>('SELECT id FROM songs WHERE id = ?', [songId])
     if (!song) return
     const now = Date.now()
     const seconds = Math.max(0, Math.round(Number(durationPlayed) || 0))
     if (seconds <= 0) return
-    this.db.run('INSERT INTO history (song_id, played_at, duration_played, sync_id) VALUES (?,?,?,?)', [songId, now, seconds, randomUUID()])
-    this.db.run('UPDATE songs SET play_count = play_count + 1, last_played_at = ? WHERE id = ?', [now, songId])
+    this.db.transaction(() => {
+      this.db.run('INSERT INTO history (song_id, played_at, duration_played, sync_id) VALUES (?,?,?,?)', [songId, now, seconds, randomUUID()])
+      if (!synced) this.db.run('UPDATE songs SET play_count = play_count + 1, last_played_at = ? WHERE id = ?', [now, songId])
+    })
   }
 
+  /** History entries with their songs, loading all referenced songs in one query. */
   list(limit = 300): HistoryEntry[] {
     const rows = this.db.all<{ id: number; song_id: number; played_at: number; duration_played: number }>(
       'SELECT * FROM history ORDER BY played_at DESC LIMIT ?',
       [limit]
     )
+    if (!rows.length) return []
     const songCache = new Map<number, SongRow | undefined>()
+    for (const r of rows) songCache.set(r.song_id, undefined)
+    const ids = [...songCache.keys()]
+    const placeholders = ids.map(() => '?').join(',')
+    for (const s of this.db.all<SongRow>(`SELECT * FROM songs WHERE id IN (${placeholders})`, ids)) songCache.set(s.id, s)
     return rows.map((r) => {
-      if (!songCache.has(r.song_id)) {
-        songCache.set(r.song_id, this.db.get<SongRow>('SELECT * FROM songs WHERE id = ?', [r.song_id]))
-      }
       const s = songCache.get(r.song_id)
       return { id: r.id, songId: r.song_id, playedAt: r.played_at, durationPlayed: r.duration_played, song: s ? rowToSong(s) : null }
     })
   }
 
   clear(): void {
-    this.db.run('DELETE FROM history')
-    this.db.run('UPDATE songs SET play_count = 0, last_played_at = NULL')
+    this.db.transaction(() => {
+      this.db.run('DELETE FROM history')
+      this.db.run('UPDATE songs SET play_count = 0, last_played_at = NULL')
+    })
   }
 
   stats(): ListeningStats {
@@ -42,9 +53,15 @@ export class HistoryManager {
     const topRows = this.db.all<{ song_id: number; plays: number; seconds: number }>(
       `SELECT song_id, COUNT(*) AS plays, SUM(duration_played) AS seconds FROM history GROUP BY song_id ORDER BY plays DESC, seconds DESC LIMIT 10`
     )
+    const songCache = new Map<number, SongRow | undefined>()
+    if (topRows.length) {
+      const ids = [...new Set(topRows.map((r) => r.song_id))]
+      const placeholders = ids.map(() => '?').join(',')
+      for (const s of this.db.all<SongRow>(`SELECT * FROM songs WHERE id IN (${placeholders})`, ids)) songCache.set(s.id, s)
+    }
     const topSongs = topRows
       .map((r) => {
-        const row = this.db.get<SongRow>('SELECT * FROM songs WHERE id = ?', [r.song_id])
+        const row = songCache.get(r.song_id)
         return row ? { song: rowToSong(row), plays: r.plays, seconds: r.seconds || 0 } : null
       })
       .filter((x): x is NonNullable<typeof x> => x !== null)

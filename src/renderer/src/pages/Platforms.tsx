@@ -14,7 +14,7 @@ function PlatformGlyph({ status, size = 'h-12 w-12' }: { status: PlatformStatus;
 
 const STATE_STYLE: Record<PlatformStatus['state'], { label: string; className: string }> = {
   connected: { label: 'Connected', className: 'border-emerald-400/25 bg-emerald-400/10 text-emerald-200' },
-  disconnected: { label: 'Not connected', className: 'border-white/10 bg-white/[0.04] text-white/50' },
+  disconnected: { label: 'Not connected', className: 'border-white/10 bg-white/[0.04] text-white/65' },
   'needs-config': { label: 'Needs developer credentials', className: 'border-amber-400/25 bg-amber-400/10 text-amber-200' },
   expired: { label: 'Session expired — reconnect', className: 'border-rose-400/25 bg-rose-400/10 text-rose-200' },
   error: { label: 'Error', className: 'border-rose-400/25 bg-rose-400/10 text-rose-200' },
@@ -136,7 +136,7 @@ export function PlatformsPage(): React.JSX.Element {
                   </div>
                 </div>
 
-                <p className="relative mt-3.5 text-[12.5px] leading-relaxed text-white/50">{p.description}</p>
+                <p className="relative mt-3.5 text-[12.5px] leading-relaxed text-white/65">{p.description}</p>
 
                 {p.connected && p.account && (
                   <div className="relative mt-3.5 flex items-center gap-2.5 rounded-xl border border-white/[0.07] bg-white/[0.035] p-2.5">
@@ -147,7 +147,7 @@ export function PlatformsPage(): React.JSX.Element {
                     )}
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[13px] font-medium text-white/90">{p.account.displayName}</p>
-                      <p className="truncate text-[11px] text-white/40">{p.account.email || p.account.plan || `Connected ${formatDate(p.connectedAt)}`}</p>
+                      <p className="truncate text-[11px] text-white/65">{p.account.email || p.account.plan || `Connected ${formatDate(p.connectedAt)}`}</p>
                     </div>
                     <span className="chip !py-0.5 !text-[10px] text-emerald-200">Synced</span>
                   </div>
@@ -172,7 +172,7 @@ export function PlatformsPage(): React.JSX.Element {
                   </div>
                 )}
 
-                <p className="relative mt-3 text-[11px] leading-relaxed text-white/35">{p.notes}</p>
+                <p className="relative mt-3 text-[11px] leading-relaxed text-white/60">{p.notes}</p>
 
                 <div className="relative mt-auto flex items-center gap-2 pt-4">
                   {p.connected ? (
@@ -181,7 +181,7 @@ export function PlatformsPage(): React.JSX.Element {
                         {busy === p.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Unplug className="h-3.5 w-3.5" />} Disconnect
                       </button>
                       {p.requiredEnv.length > 0 && (
-                        <button className="btn-ghost !px-3 !py-2 !text-xs" onClick={() => void connect(p)} disabled={busy === p.id} title="Reconnect">
+                        <button className="btn-ghost !px-3 !py-2 !text-xs" onClick={() => void connect(p)} disabled={busy === p.id} title="Reconnect" aria-label="Reconnect">
                           <RefreshCw className="h-3.5 w-3.5" />
                         </button>
                       )}

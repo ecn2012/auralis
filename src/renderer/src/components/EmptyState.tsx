@@ -40,7 +40,7 @@ export function EmptyState({ icon: Icon, title, description, action, secondaryAc
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.14 }}
-        className="mt-1.5 max-w-md text-sm leading-relaxed text-white/50"
+        className="mt-1.5 max-w-md text-sm leading-relaxed text-white/65"
       >
         {description}
       </motion.p>

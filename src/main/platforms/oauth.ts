@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http'
 import { randomBytes, createHash } from 'node:crypto'
 import { BrowserWindow } from 'electron'
-import type { AuthContext, OAuthTokens, PlatformAdapter } from './types'
+import type { AuthContext, PlatformAdapter } from './types'
 
 export function redirectUri(): string {
   return process.env.AURALIS_SPOTIFY_REDIRECT_URI || 'http://127.0.0.1:8888/callback'

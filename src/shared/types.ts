@@ -43,6 +43,7 @@ export type SongPatch = Partial<
   >
 > & { coverUrl?: string | null }
 
+
 export interface Playlist {
   id: number
   name: string
@@ -54,6 +55,39 @@ export interface Playlist {
   source: SongSource
   platform: string | null
   externalUrl: string | null
+  folderId: number | null
+  sortOrder: number
+  trackCount: number
+}
+
+export interface PlaylistFolder {
+  id: number
+  name: string
+  position: number
+  createdAt: number
+  updatedAt: number
+}
+
+export type PlaylistSortKey = 'manual' | 'name' | 'created' | 'updated' | 'tracks'
+
+export interface DuplicateGroup {
+  key: string
+  reason: 'hash' | 'size-title'
+  songs: Song[]
+}
+
+export type MissingField = 'title' | 'artist' | 'album' | 'albumArtist' | 'genre' | 'year' | 'trackNo' | 'artwork'
+
+export interface MissingMetadataRow {
+  song: Song
+  missing: MissingField[]
+}
+
+export interface FileTagWriteResult {
+  ok: boolean
+  error?: string
+  song?: Song | null
+  backupPath?: string
 }
 
 export interface PlaylistWithSongs extends Playlist {
@@ -201,9 +235,14 @@ export interface AppSettings {
   accent: string
   animations: boolean
   reducedMotion: 'system' | 'on' | 'off'
+  /** Crossfade length in seconds; 0 means crossfade is off (default). Only 0, 2, 3, 5, 8, 10 are valid. */
   crossfade: number
   gapless: boolean
+  /** Recently saved queues, newest first. */
+  recentQueues: Array<{ playlistId: number; name: string; songIds: number[]; at: number }>
   volume: number
+  /** True when playback is muted. Saved with the volume so it survives a restart. */
+  muted: boolean
   eqEnabled: boolean
   eqBands: number[]
   eqPreset: string
@@ -224,7 +263,17 @@ export interface AppSettings {
   syncEnabled: boolean
   syncServerUrl: string
   showVisualizer: boolean
-  visualizerStyle: 'bars' | 'wave' | 'circular' | 'spectrum'
+  visualizerStyle: 'bars' | 'wave' | 'circular' | 'spectrum' | 'mirror' | 'particles'
+  /** Output device id for playback. "default" uses the system output. */
+  audioOutput: string
+  /** User overrides for the in-app keyboard shortcuts (id → key combination). */
+  shortcuts: Record<string, string>
+  /** Show the remaining time instead of the duration in the player bar and Now Playing. */
+  showRemainingTime: boolean
+  /** Folder where Auralis writes backup files. */
+  backupDir: string
+  /** Also copy local music files into a backup. Off by default. */
+  backupIncludeMusic: boolean
   autoFetchLyrics: boolean
   autoCheckUpdates: boolean
   activeProfileId: number | null
@@ -257,6 +306,17 @@ export interface ImportResult {
   updated: number
   skipped: number
   errors: string[]
+}
+
+export interface LibraryScanProgress {
+  phase: 'discovering' | 'importing' | 'done'
+  folder: string
+  found: number
+  processed: number
+  added: number
+  updated: number
+  skipped: number
+  errors: number
 }
 
 export interface MiniPlayerState {

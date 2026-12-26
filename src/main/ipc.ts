@@ -3,12 +3,13 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Db } from './db'
 import type { SettingStore } from './settings'
-import type { LibraryManager } from './library'
+import type { LibraryManager, ScanProgress } from './library'
 import type { HistoryManager } from './history'
 import type { AuthManager } from './auth'
 import type { PlatformManager } from './platforms'
 import type { DownloadManager } from './downloads'
 import type { SyncManager } from './sync'
+import type { BackupManager } from './backup'
 import type {
   AppInfo,
   AppSettings,
@@ -34,6 +35,7 @@ export interface IpcContext {
   platforms: PlatformManager
   downloads: DownloadManager
   sync: SyncManager
+  backup: BackupManager
   coversDir: string
   resourcesDir: string
   getMainWindow: () => BrowserWindow | null
@@ -44,6 +46,7 @@ export interface IpcContext {
   refreshIntegration: () => void
   checkUpdates: () => Promise<UpdateStatus>
   getUpdateStatus: () => UpdateStatus | null
+  emitScanProgress: (progress: ScanProgress) => void
 }
 
 let lastMiniState: MiniPlayerState | null = null
@@ -106,7 +109,13 @@ export function registerIpc(ctx: IpcContext): void {
   ipcMain.handle('settings:get', () => ctx.settings.current)
   ipcMain.handle('settings:update', (_event, patch: Partial<AppSettings>) => {
     const before = ctx.settings.current
-    const updated = ctx.settings.update(patch || {})
+    let updated: AppSettings
+    try {
+      updated = ctx.settings.update(patch || {})
+    } catch (err) {
+      console.error('[settings] update failed', err)
+      return before
+    }
     if (JSON.stringify(before.libraryFolders) !== JSON.stringify(updated.libraryFolders)) {
       ctx.library.watchFolders(updated.autoScanFolders ? updated.libraryFolders : [])
     }
@@ -140,7 +149,12 @@ export function registerIpc(ctx: IpcContext): void {
     if (!files.length && !Array.isArray(paths)) return null
     files = files.filter((f) => typeof f === 'string' && isAudioFile(f))
     if (!files.length) return { added: 0, updated: 0, skipped: 0, errors: [] }
-    return ctx.library.importFiles(files)
+    try {
+      return await ctx.library.importFiles(files)
+    } catch (err) {
+      console.error('[library] import failed', err)
+      return { added: 0, updated: 0, skipped: files.length, errors: ['Import failed. See the log for details.'] }
+    }
   })
 
   ipcMain.handle('library:import-folder', async (event, folder?: string) => {
@@ -150,7 +164,12 @@ export function registerIpc(ctx: IpcContext): void {
       if (res.canceled || !res.filePaths[0]) return null
       dir = res.filePaths[0]
     }
-    return ctx.library.importFolder(dir)
+    try {
+      return await ctx.library.importFolder(dir)
+    } catch (err) {
+      console.error('[library] folder import failed', err)
+      return { added: 0, updated: 0, skipped: 0, errors: ['Folder could not be imported. Check that it exists and can be read.'] }
+    }
   })
 
   ipcMain.handle('library:add-folder', async (event, folder?: string) => {
@@ -160,7 +179,18 @@ export function registerIpc(ctx: IpcContext): void {
       if (res.canceled || !res.filePaths[0]) return null
       dir = res.filePaths[0]
     }
-    const result = await ctx.library.importFolder(dir)
+    if (!existsSync(dir)) return { folder: dir, result: { added: 0, updated: 0, skipped: 0, errors: [`Folder not found: ${dir}`] } }
+    let result: { added: number; updated: number; skipped: number; errors: string[] } = { added: 0, updated: 0, skipped: 0, errors: [] }
+    try {
+      if (ctx.library.isScanning()) {
+        result = await ctx.library.importFolder(dir)
+      } else {
+        result = await ctx.library.scanFolder(dir, { onProgress: ctx.emitScanProgress }).promise
+      }
+    } catch (err) {
+      console.error('[library] add folder scan failed', err)
+      result = { added: 0, updated: 0, skipped: 0, errors: ['Folder could not be scanned. Check that it exists and can be read.'] }
+    }
     const folders = ctx.settings.current.libraryFolders
     if (!folders.includes(dir)) {
       const updated = ctx.settings.update({ libraryFolders: [...folders, dir] })
@@ -174,25 +204,35 @@ export function registerIpc(ctx: IpcContext): void {
     ctx.library.watchFolders(updated.autoScanFolders ? updated.libraryFolders : [])
   })
 
+  // Scans run in the background; progress is sent on 'library:scan-progress'.
+  // A second call while a scan is running returns at once instead of starting another scan.
   ipcMain.handle('library:scan-folders', async () => {
-    const combined = { added: 0, updated: 0, skipped: 0, errors: [] as string[] }
-    for (const folder of ctx.settings.current.libraryFolders) {
-      if (!existsSync(folder)) {
-        combined.errors.push(`Folder not found: ${folder}`)
-        continue
-      }
-      const r = await ctx.library.importFolder(folder)
-      combined.added += r.added
-      combined.updated += r.updated
-      combined.skipped += r.skipped
-      combined.errors.push(...r.errors)
+    if (ctx.library.isScanning()) return { added: 0, updated: 0, skipped: 0, errors: [] }
+    try {
+      return await ctx.library.scanFolders(ctx.settings.current.libraryFolders, { onProgress: ctx.emitScanProgress })
+    } catch (err) {
+      console.error('[library] scan failed', err)
+      return { added: 0, updated: 0, skipped: 0, errors: ['The library scan could not be completed.'] }
     }
-    return combined
   })
+
+  ipcMain.handle('library:cancel-scan', () => {
+    ctx.library.cancelScan()
+  })
+
+  ipcMain.handle('library:is-scanning', () => ctx.library.isScanning())
 
   ipcMain.handle('library:remove-song', (_event, id: number, deleteFile: boolean) => ctx.library.removeSong(id, !!deleteFile))
   ipcMain.handle('library:update-song', (_event, id: number, patch: SongPatch) => ctx.library.updateSong(id, patch || {}))
   ipcMain.handle('library:set-favorite', (_event, id: number, favorite: boolean) => ctx.library.setFavorite(id, !!favorite))
+
+  ipcMain.handle('library:find-duplicates', () => ctx.library.findDuplicateSongs())
+  ipcMain.handle('library:find-missing-metadata', () => ctx.library.findMissingMetadata())
+  ipcMain.handle('library:write-tags-to-file', async (_event, songId: number, patch: SongPatch) => {
+    const res = await ctx.library.writeMetadataToFile(songId, patch || {})
+    if (res.ok) ctx.sync.scheduleSync()
+    return res
+  })
 
   ipcMain.handle('library:set-cover', async (event, songId: number) => {
     const res = await dialog.showOpenDialog(senderWindow(event) ?? undefined!, {
@@ -207,7 +247,7 @@ export function registerIpc(ctx: IpcContext): void {
 
   // ---------------- Playlists ----------------
 
-  ipcMain.handle('playlists:list', () => ctx.library.listPlaylists().map((p) => ctx.library.getPlaylist(p.id)).filter(Boolean))
+  ipcMain.handle('playlists:list', () => ctx.library.listPlaylistsWithSongs())
   ipcMain.handle('playlists:create', (_event, name: string, songIds?: number[]) => ctx.library.createPlaylist(name, Array.isArray(songIds) ? songIds : []))
   ipcMain.handle('playlists:rename', (_event, id: number, name: string, description?: string) => ctx.library.renamePlaylist(id, name, description))
   ipcMain.handle('playlists:remove', (_event, id: number) => ctx.library.deletePlaylist(id))
@@ -215,6 +255,15 @@ export function registerIpc(ctx: IpcContext): void {
   ipcMain.handle('playlists:add-songs', (_event, id: number, songIds: number[]) => ctx.library.addSongsToPlaylist(id, songIds || []))
   ipcMain.handle('playlists:remove-song', (_event, id: number, songId: number) => ctx.library.removeSongFromPlaylist(id, songId))
   ipcMain.handle('playlists:reorder', (_event, id: number, songIds: number[]) => ctx.library.reorderPlaylist(id, songIds || []))
+  ipcMain.handle('playlists:remove-songs', (_event, id: number, songIds: number[]) => ctx.library.removeSongsFromPlaylist(id, songIds || []))
+  ipcMain.handle('playlists:list-sorted', (_event, folderId: number | null, key: string) => ctx.library.listPlaylistsSorted(folderId ?? null, (key || 'manual') as never))
+  ipcMain.handle('playlists:folders', () => ctx.library.listPlaylistFolders())
+  ipcMain.handle('playlists:create-folder', (_event, name: string) => ctx.library.createPlaylistFolder(name || ''))
+  ipcMain.handle('playlists:rename-folder', (_event, id: number, name: string) => ctx.library.renamePlaylistFolder(id, name || ''))
+  ipcMain.handle('playlists:delete-folder', (_event, id: number) => ctx.library.deletePlaylistFolder(id))
+  ipcMain.handle('playlists:move-to-folder', (_event, id: number, folderId: number | null) => ctx.library.movePlaylistToFolder(id, folderId ?? null))
+  ipcMain.handle('playlists:sort', (_event, folderId: number | null, key: string) => ctx.library.sortPlaylists(folderId ?? null, (key || 'manual') as never))
+  ipcMain.handle('playlists:set-sort-order', (_event, orderedIds: number[]) => ctx.library.setPlaylistSortOrder(orderedIds || []))
   ipcMain.handle('playlists:set-cover', async (event, id: number) => {
     const res = await dialog.showOpenDialog(senderWindow(event) ?? undefined!, {
       title: 'Choose playlist artwork',
@@ -232,7 +281,12 @@ export function registerIpc(ctx: IpcContext): void {
 
   ipcMain.handle('history:list', (_event, limit?: number) => ctx.history.list(limit || 300))
   ipcMain.handle('history:record', (_event, songId: number, durationPlayed: number) => {
-    ctx.history.record(songId, Number(durationPlayed) || 0)
+    try {
+      ctx.history.record(songId, Number(durationPlayed) || 0)
+    } catch (err) {
+      console.error('[history] could not record listen', err)
+      return
+    }
     ctx.sync.scheduleSync()
     sendToMain('library:changed')
   })
@@ -261,7 +315,13 @@ export function registerIpc(ctx: IpcContext): void {
     if (!song) return null
     if (song.lyrics && !force) return song
     if (song.source !== 'local') return null
-    const found = await lookupLyrics(song)
+    let found
+    try {
+      found = await lookupLyrics(song)
+    } catch (err) {
+      console.warn('[lyrics] lookup failed', (err as Error).message)
+      return null
+    }
     if (!found) return null
     const updated = ctx.library.updateSong(songId, { lyrics: found.lyrics, lyricsSynced: found.synced })
     if (updated) ctx.sync.scheduleSync()
@@ -358,6 +418,63 @@ export function registerIpc(ctx: IpcContext): void {
     return ctx.sync.disable()
   })
 
+  // ---------------- Backup & restore ----------------
+
+  ipcMain.handle('backup:list', () => ctx.backup.listBackups())
+
+  ipcMain.handle('backup:choose-folder', async (event) => {
+    const res = await dialog.showOpenDialog(senderWindow(event) ?? undefined!, {
+      title: 'Choose a backup folder',
+      properties: ['openDirectory', 'createDirectory'],
+      defaultPath: ctx.settings.current.backupDir
+    })
+    if (res.canceled || !res.filePaths[0]) return null
+    const folder = res.filePaths[0]
+    ctx.settings.update({ backupDir: folder })
+    try {
+      mkdirSync(folder, { recursive: true })
+    } catch {}
+    return folder
+  })
+
+  ipcMain.handle('backup:choose-file', async (event) => {
+    const res = await dialog.showOpenDialog(senderWindow(event) ?? undefined!, {
+      title: 'Choose an Auralis backup',
+      properties: ['openFile'],
+      filters: [{ name: 'Auralis backups', extensions: ['auralis-backup'] }]
+    })
+    if (res.canceled || !res.filePaths[0]) return null
+    return res.filePaths[0]
+  })
+
+  ipcMain.handle('backup:inspect', (_event, file: string) => ctx.backup.inspectBackup(file))
+
+  ipcMain.handle('backup:preview', (_event, file: string, mode: 'merge' | 'replace') => ctx.backup.previewRestore(file, mode))
+
+  ipcMain.handle('backup:create', (_event, options?: { includeMusic?: boolean }) =>
+    ctx.backup.createBackup({ includeMusic: !!options?.includeMusic })
+  )
+
+  ipcMain.handle('backup:remove', (_event, file: string) => ctx.backup.deleteBackup(file))
+
+  ipcMain.handle('backup:restore', async (_event, file: string, mode: 'merge' | 'replace') => {
+    const result = await ctx.backup.restoreBackup(file, mode)
+    if (result.ok) {
+      const current = ctx.settings.current
+      if (current.libraryFolders.length) ctx.library.watchFolders(current.autoScanFolders ? current.libraryFolders : [])
+      if (current.downloadDir) {
+        try {
+          mkdirSync(current.downloadDir, { recursive: true })
+        } catch {}
+      }
+      ctx.refreshIntegration()
+      ctx.sync.scheduleSync()
+      sendToMain('library:changed')
+      sendToMain('playlists:changed')
+    }
+    return result
+  })
+
   // ---------------- Mini player ----------------
 
   ipcMain.on('mini:open', () => ctx.openMini())
@@ -372,6 +489,7 @@ export function registerIpc(ctx: IpcContext): void {
     if (cmd && cmd.type === 'open-main') {
       const main = ctx.getMainWindow()
       if (main) {
+        if (main.isMinimized()) main.restore()
         main.show()
         main.focus()
       }

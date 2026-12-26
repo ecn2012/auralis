@@ -51,6 +51,7 @@ async function jsonRequest<T>(url: string, init: RequestInit = {}, timeoutMs = 1
 
 export class SyncManager {
   private running = false
+  private shuttingDown = false
   private timer: NodeJS.Timeout | null = null
   private status: SyncStatus
   private listeners: Array<(s: SyncStatus) => void> = []
@@ -147,10 +148,27 @@ export class SyncManager {
   }
 
   disable(): SyncStatus {
+    this.shuttingDown = true
     this.settings.setKey('syncEnabled', false)
-    if (this.timer) clearTimeout(this.timer)
+    if (this.timer) {
+      clearTimeout(this.timer)
+      this.timer = null
+    }
     this.setStatus({ enabled: false, state: 'disabled', message: 'Cloud sync is turned off.' })
+    this.shuttingDown = false
     return this.getStatus()
+  }
+
+  /**
+   * Called during application shutdown: cancels a scheduled sync and stops any sync
+   * that would start after the database is closed.
+   */
+  shutdown(): void {
+    this.shuttingDown = true
+    if (this.timer) {
+      clearTimeout(this.timer)
+      this.timer = null
+    }
   }
 
   /** Called by the IPC layer when the server URL changes. */
@@ -160,6 +178,7 @@ export class SyncManager {
   }
 
   scheduleSync(delay = 4000): void {
+    if (this.shuttingDown) return
     if (!this.settings.current.syncEnabled || !this.hasCredentials()) return
     if (this.timer) clearTimeout(this.timer)
     this.timer = setTimeout(() => {
@@ -169,6 +188,7 @@ export class SyncManager {
   }
 
   async run(): Promise<SyncStatus> {
+    if (this.shuttingDown) return this.getStatus()
     if (!this.settings.current.syncEnabled) {
       this.setStatus({ enabled: false, state: 'disabled', message: 'Cloud sync is turned off.' })
       return this.getStatus()

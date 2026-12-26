@@ -127,7 +127,7 @@ export function HistoryPage(): React.JSX.Element {
             {/* Chart */}
             <div className="glass p-5">
               <h2 className="font-display text-[17px] font-semibold text-white">Last 14 days</h2>
-              <p className="mt-0.5 text-xs text-white/40">Listening time per day</p>
+              <p className="mt-0.5 text-xs text-white/65">Listening time per day</p>
               <div className="mt-5 flex h-36 items-end gap-1.5">
                 {chart.days.map((d) => (
                   <div key={d.day} className="group relative flex h-full flex-1 flex-col justify-end" title={`${d.label}: ${formatLongDuration(d.seconds)}`}>
@@ -135,7 +135,7 @@ export function HistoryPage(): React.JSX.Element {
                       className="w-full rounded-t-md bg-gradient-to-t from-[color:var(--accent)]/50 to-sky-300/80 transition-all duration-300 group-hover:brightness-125"
                       style={{ height: `${Math.max(d.seconds > 0 ? 6 : 2, (d.seconds / chart.max) * 100)}%`, opacity: d.seconds > 0 ? 1 : 0.25 }}
                     />
-                    <span className="mt-1.5 truncate text-center text-[9px] text-white/30">{d.label.split(' ')[1]}</span>
+                    <span className="mt-1.5 truncate text-center text-[9px] text-white/60">{d.label.split(' ')[1]}</span>
                   </div>
                 ))}
               </div>
@@ -147,11 +147,11 @@ export function HistoryPage(): React.JSX.Element {
               <div className="mt-3 space-y-1.5">
                 {stats.topArtists.slice(0, 6).map((a, i) => (
                   <button key={a.artist} onClick={() => useUI.getState().navigate(`artist/${encodeURIComponent(a.artist)}`)} className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left transition hover:bg-white/[0.045]">
-                    <span className="w-4 text-center text-xs font-semibold text-white/30">{i + 1}</span>
+                    <span className="w-4 text-center text-xs font-semibold text-white/60">{i + 1}</span>
                     <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.07] text-xs font-semibold text-white/70">{a.artist.charAt(0).toUpperCase()}</span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[13px] font-medium text-white/90">{a.artist}</span>
-                      <span className="block text-[11px] text-white/40">{pluralize(a.plays, 'play')} · {formatLongDuration(a.seconds)}</span>
+                      <span className="block text-[11px] text-white/65">{pluralize(a.plays, 'play')} · {formatLongDuration(a.seconds)}</span>
                     </span>
                   </button>
                 ))}
@@ -168,14 +168,14 @@ export function HistoryPage(): React.JSX.Element {
               <div className="space-y-1">
                 {stats.topSongs.map((item, i) => (
                   <div key={item.song.id} className="group flex items-center gap-3 rounded-xl px-2 py-2 transition hover:bg-white/[0.045]">
-                    <span className="w-5 text-center text-xs font-semibold tabular-nums text-white/30">{i + 1}</span>
+                    <span className="w-5 text-center text-xs font-semibold tabular-nums text-white/60">{i + 1}</span>
                     <Artwork src={coverSrc(item.song)} seed={item.song.album || item.song.title} className="h-10 w-10 rounded-lg" iconClassName="h-4 w-4" />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[13px] font-medium text-white/90">{item.song.title}</p>
-                      <p className="truncate text-[11px] text-white/45">{item.song.artist}</p>
+                      <p className="truncate text-[11px] text-white/65">{item.song.artist}</p>
                     </div>
-                    <span className="text-[11px] tabular-nums text-white/40">{pluralize(item.plays, 'play')}</span>
-                    <button className="icon-btn h-8 w-8 opacity-0 group-hover:opacity-100" onClick={() => usePlayer.getState().playSong(item.song)} title="Play">
+                    <span className="text-[11px] tabular-nums text-white/65">{pluralize(item.plays, 'play')}</span>
+                    <button className="icon-btn h-8 w-8 opacity-0 group-hover:opacity-100" onClick={() => usePlayer.getState().playSong(item.song)} title="Play" aria-label="Play">
                       <Play className="h-4 w-4 fill-current" />
                     </button>
                   </div>
@@ -188,7 +188,7 @@ export function HistoryPage(): React.JSX.Element {
                 <ListMusic className="h-4 w-4 text-[color:var(--accent)]" /> Favourite tracks
               </h2>
               {songs.filter((s) => s.favorite).length === 0 ? (
-                <p className="py-8 text-center text-sm text-white/40">No favourites yet.</p>
+                <p className="py-8 text-center text-sm text-white/65">No favourites yet.</p>
               ) : (
                 <div className="space-y-1">
                   {songs
@@ -199,9 +199,9 @@ export function HistoryPage(): React.JSX.Element {
                         <Artwork src={coverSrc(song)} seed={song.album || song.title} className="h-10 w-10 rounded-lg" iconClassName="h-4 w-4" />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-[13px] font-medium text-white/90">{song.title}</span>
-                          <span className="block truncate text-[11px] text-white/45">{song.artist}</span>
+                          <span className="block truncate text-[11px] text-white/65">{song.artist}</span>
                         </span>
-                        <span className="text-[11px] tabular-nums text-white/35">{formatTime(song.duration)}</span>
+                        <span className="text-[11px] tabular-nums text-white/60">{formatTime(song.duration)}</span>
                       </button>
                     ))}
                 </div>
@@ -215,7 +215,7 @@ export function HistoryPage(): React.JSX.Element {
             <div className="max-h-[460px] space-y-5 overflow-y-auto pr-1">
               {grouped.map(([day, entries]) => (
                 <div key={day}>
-                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-white/35">
+                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-white/60">
                     {day === dayKey(Date.now()) ? 'Today' : formatDate(entries[0].playedAt)} · {pluralize(entries.length, 'play')}
                   </p>
                   <div className="space-y-0.5">
@@ -224,10 +224,10 @@ export function HistoryPage(): React.JSX.Element {
                         <Artwork src={coverSrc(entry.song)} seed={entry.song?.album || entry.song?.title || 'x'} className="h-9 w-9 rounded-lg" iconClassName="h-3.5 w-3.5" />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-[13px] font-medium text-white/85">{entry.song?.title || 'Removed song'}</span>
-                          <span className="block truncate text-[11px] text-white/40">{entry.song?.artist || '—'}</span>
+                          <span className="block truncate text-[11px] text-white/65">{entry.song?.artist || '—'}</span>
                         </span>
-                        <span className="hidden text-[11px] tabular-nums text-white/35 sm:block">{formatTime(entry.durationPlayed)} played</span>
-                        <span className="w-20 text-right text-[11px] text-white/30">{timeAgo(entry.playedAt)}</span>
+                        <span className="hidden text-[11px] tabular-nums text-white/60 sm:block">{formatTime(entry.durationPlayed)} played</span>
+                        <span className="w-20 text-right text-[11px] text-white/60">{timeAgo(entry.playedAt)}</span>
                       </button>
                     ))}
                   </div>

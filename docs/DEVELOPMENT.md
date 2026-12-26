@@ -50,19 +50,20 @@ src/main/library.ts      imports, metadata, cover extraction, file watching, lib
 src/main/history.ts      listening history + stats
 src/main/auth.ts         local accounts, scrypt, recovery codes, sessions
 src/main/sync.ts         snapshot build, merge, HTTP client, auto sync
+src/main/backup.ts       backup creation, integrity checks, restore planning, transactions, recovery backups
 src/main/downloads.ts    downloads with range resume and auto-import
 src/main/protocol.ts     auralis-media:// file protocol with HTTP Range support
 src/main/ipc.ts          all ipcMain handlers (window.auralis API)
 src/main/platforms/      adapters: oauth loopback/PKCE, spotify, youtube, soundcloud, applemusic, audiomack
 src/main/harness.ts      smoke checks (AURALIS_SMOKE) and screenshot capture (AURALIS_CAPTURE)
 src/preload/index.ts     contextBridge exposing window.auralis
-src/shared/              types + pure helpers (url-detect, lrc, eq, sync, validation, api types)
+src/shared/              types + pure helpers (url-detect, lrc, eq, sync, backup, validation, api types)
 src/renderer/src/
   App.tsx                routing, global shortcuts, IPC event handling, test hooks
   lib/audio.ts           single audio element + Web Audio EQ + analyser
   lib/utils.ts           formatting, mediaUrl(), cover helpers
   store/                 zustand stores: player, settings, library, ui, features
-  components/            Sidebar, TitleBar, PlayerBar, Visualizer, NowPlaying, MiniPlayer, ...
+  components/            Sidebar, TitleBar, PlayerBar, Visualizer, NowPlaying, MiniPlayer, BackupRestore, ...
   pages/                 Home, Discover, Library, LocalMusic, OnlineMusic, ImportMusic, Platforms,
                          Downloads, Playlists, PlaylistDetail, Favourites, History, CollectionDetail,
                          Profile, Settings
@@ -75,6 +76,17 @@ server/sync-server.mjs   bundled sync server
 - Local files are served to the renderer only through `auralis-media://` (range requests supported).
 - Platform tokens are encrypted with `safeStorage` when available.
 - `contextBridge` never exposes Node or Electron objects.
+
+### Backup format
+
+Backups are `.auralis-backup` JSON files with two top-level keys: `manifest` and `payload`.
+
+- `manifest`: `format` (`auralis-backup`), `formatVersion` (1), `appVersion`, `schemaVersion`, `createdAt`, `categories`, `counts`, `includesMusicFiles` and `integrity` (`algorithm: sha256`, `payloadSha256`, `payloadBytes`).
+- `payload`: `songs`, `playlists`, `playlistFolders`, `history`, `settings`, `smartPlaylists` (reserved, empty in this version), `covers` (base64 artwork with SHA-256) and, only when requested, `musicFiles`.
+- The payload hash is computed over `canonicalJson(payload)` (sorted keys, no whitespace), so formatting changes do not break the hash.
+- Optional music files live in a sibling folder named `<backup file name without extension>.music/`.
+- Recovery backups are written to `%APPDATA%\Auralis\recovery-backups` before every restore.
+- The format is versioned independently of the SQLite schema. `src/shared/backup.ts` validates structure and references; `src/main/backup.ts` adds cryptographic checks and the restore plan.
 
 ### Where to change things
 

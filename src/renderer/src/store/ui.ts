@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { PlaylistWithSongs, Song } from '@shared/types'
+import type { PlaylistFolder, PlaylistWithSongs, Song } from '@shared/types'
 
 export interface Toast {
   id: number
@@ -15,8 +15,9 @@ export interface ContextMenuState {
 }
 
 export interface PlaylistFormState {
-  mode: 'create' | 'rename'
+  mode: 'create' | 'rename' | 'folder'
   playlist?: PlaylistWithSongs
+  folder?: PlaylistFolder
   songIds?: number[]
 }
 
@@ -34,6 +35,9 @@ interface UIState {
   navigate(route: string): void
   setRouteFromHash(): void
 
+  scanProgress: { folder: string; phase: 'discovering' | 'importing' | 'done'; found: number; processed: number } | null
+  setScanProgress(progress: { folder: string; phase: 'discovering' | 'importing' | 'done'; found: number; processed: number } | null): void
+
   toasts: Toast[]
   toast(message: string, kind?: Toast['kind']): void
   dismissToast(id: number): void
@@ -42,8 +46,9 @@ interface UIState {
   nowPlayingOpen: boolean
   searchOpen: boolean
   eqOpen: boolean
+  shortcutsOpen: boolean
   sidebarCollapsed: boolean
-  setPanel(panel: 'queueOpen' | 'nowPlayingOpen' | 'searchOpen' | 'eqOpen', value: boolean): void
+  setPanel(panel: 'queueOpen' | 'nowPlayingOpen' | 'searchOpen' | 'eqOpen' | 'shortcutsOpen', value: boolean): void
   closeOverlays(): void
   toggleSidebar(): void
 
@@ -86,6 +91,11 @@ export const useUI = create<UIState>()((set, get) => ({
     set({ route: routeFromHash() })
   },
 
+  scanProgress: null,
+  setScanProgress(progress) {
+    set({ scanProgress: progress })
+  },
+
   toasts: [],
   toast(message, kind = 'info') {
     const id = toastSeq++
@@ -100,12 +110,13 @@ export const useUI = create<UIState>()((set, get) => ({
   nowPlayingOpen: false,
   searchOpen: false,
   eqOpen: false,
+  shortcutsOpen: false,
   sidebarCollapsed: false,
   setPanel(panel, value) {
     set({ [panel]: value } as Partial<UIState>)
   },
   closeOverlays() {
-    set({ queueOpen: false, nowPlayingOpen: false, searchOpen: false, eqOpen: false, contextMenu: null })
+    set({ queueOpen: false, nowPlayingOpen: false, searchOpen: false, eqOpen: false, shortcutsOpen: false, contextMenu: null })
   },
   toggleSidebar() {
     set({ sidebarCollapsed: !get().sidebarCollapsed })

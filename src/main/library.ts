@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync, writeFileSync, watch, type FSWatcher } from 'node:fs'
-import { basename, extname, join, resolve } from 'node:path'
+import { createHash, randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync, writeFileSync, watch, type FSWatcher, type Stats } from 'node:fs'
+import { basename, extname, join, resolve, sep } from 'node:path'
 import { parseFile } from 'music-metadata'
 import type { Db, Param } from './db'
 import { isAudioFile } from '../shared/url-detect'
@@ -119,31 +119,72 @@ export function extFromMime(mime: string): string {
   return MIME_EXT[mime.toLowerCase()] || 'jpg'
 }
 
-function walkAudioFiles(folder: string, out: string[], depth = 0): void {
-  if (depth > 12) return
+const MAX_SCAN_DEPTH = 40
+
+interface WalkHooks {
+  shouldCancel?: () => boolean
+  onError?: (folder: string, err: Error) => void
+  onFound?: (file: string) => void
+}
+
+/**
+ * Non-blocking folder walk. Calls onFound for each audio file, yields to the event loop
+ * between folders, and stops as soon as shouldCancel() returns true.
+ */
+async function walkAudioFiles(folder: string, hooks: WalkHooks = {}, depth = 0): Promise<void> {
+  if (depth > MAX_SCAN_DEPTH || hooks.shouldCancel?.()) return
   let entries: string[]
   try {
     entries = readdirSync(folder)
-  } catch {
+  } catch (err) {
+    hooks.onError?.(folder, err as Error)
     return
   }
   for (const name of entries) {
+    if (hooks.shouldCancel?.()) return
     if (name.startsWith('.')) continue
     const full = join(folder, name)
-    let st
+    let st: Stats
     try {
       st = statSync(full)
     } catch {
       continue
     }
-    if (st.isDirectory()) walkAudioFiles(full, out, depth + 1)
-    else if (st.isFile() && isAudioFile(full)) out.push(full)
+    if (st.isDirectory()) {
+      await walkAudioFiles(full, hooks, depth + 1)
+    } else if (st.isFile() && isAudioFile(full)) {
+      hooks.onFound?.(full)
+    }
   }
+  await new Promise<void>((r) => setTimeout(r, 0))
+}
+
+export interface ScanProgress {
+  phase: 'discovering' | 'importing' | 'done'
+  folder: string
+  found: number
+  processed: number
+  added: number
+  updated: number
+  skipped: number
+  errors: number
+}
+
+export interface ScanHandle {
+  promise: Promise<ImportResult>
+  cancel(): void
+}
+
+interface ImportHooks {
+  shouldCancel?: () => boolean
+  onProgress?: (done: number, total: number) => void
 }
 
 export class LibraryManager {
   private watchers = new Map<string, FSWatcher>()
   private watchTimers = new Map<string, NodeJS.Timeout>()
+  private scanRunning = false
+  private scanAbort: (() => void) | null = null
 
   constructor(
     private db: Db,
@@ -175,23 +216,51 @@ export class LibraryManager {
     return file
   }
 
-  async importFiles(files: string[], force = false): Promise<ImportResult> {
+  /**
+   * Imports a list of audio files.
+   * - Same-size, unchanged-mtime files already in the library are skipped on rescan (no tag parsing).
+   * - Files with broken tags still import with file-name fallbacks; no entry is duplicated.
+   * - Hooks allow progress display and safe cancellation (imported files are kept).
+   */
+  async importFiles(files: string[], force = false, hooks: ImportHooks = {}): Promise<ImportResult> {
     const result: ImportResult = { added: 0, updated: 0, skipped: 0, errors: [] }
+    let processed = 0
     for (const raw of files) {
+      if (hooks.shouldCancel?.()) break
+      processed++
+      if (processed % 5 === 0 || processed === files.length) hooks.onProgress?.(processed, files.length)
       const file = resolve(raw)
       if (!isAudioFile(file)) continue
       if (!existsSync(file)) {
-        result.errors.push(`File not found: ${basename(file)}`)
+        result.skipped++
         continue
       }
       try {
-        const existing = this.findSongByPath(file)
-        if (existing && !force) {
+        let stat: Stats
+        try {
+          stat = statSync(file)
+        } catch {
           result.skipped++
           continue
         }
-        const meta = await parseFile(file, { duration: true, skipCovers: false })
-        // music-metadata v13 exposes canonical field names; the legacy names are kept as fallbacks.
+        const existing = this.findSongByPath(file)
+        if (existing && !force) {
+          const unchanged = existing.size === stat.size && existing.updatedAt >= Math.floor(stat.mtimeMs) - 1000 && !existing.missing
+          if (unchanged) {
+            result.skipped++
+            continue
+          }
+        }
+        type Parsed = Awaited<ReturnType<typeof parseFile>>
+        let meta: Parsed
+        try {
+          meta = await parseFile(file, { duration: true, skipCovers: false })
+        } catch (parseErr) {
+          // Corrupted or unknown tags: keep the song with safe file-name metadata.
+          console.warn('[library] metadata parse failed, using file-name fallback:', basename(file))
+          void parseErr
+          meta = { common: {}, format: {} } as unknown as Parsed
+        }
         const c = meta.common as typeof meta.common & {
           albumartist?: string
           genre?: string[]
@@ -201,9 +270,8 @@ export class LibraryManager {
           track?: { no: number | null }
           disk?: { no: number | null }
         }
-        const f = meta.format
+        const f = meta.format || ({} as Parsed['format'])
         const now = Date.now()
-        const stat = statSync(file)
         let coverPath: string | null = existing?.coverPath ?? null
         const pic = c.picture?.[0]
         if (pic?.data?.length) {
@@ -259,6 +327,7 @@ export class LibraryManager {
           result.added++
         }
       } catch (err) {
+        result.skipped++
         result.errors.push(`${basename(file)}: ${(err as Error).message}`)
       }
     }
@@ -266,12 +335,136 @@ export class LibraryManager {
     return result
   }
 
+  /**
+   * Scans a folder in the background. Returns a handle with cancel() and a promise.
+   * A cancelled scan keeps everything imported so far and stops promptly.
+   */
+  scanFolder(folder: string, hooks: { onProgress?: (p: ScanProgress) => void; force?: boolean } = {}): ScanHandle {
+    let cancelled = false
+    const cancel = (): void => {
+      cancelled = true
+    }
+    const promise = (async (): Promise<ImportResult> => {
+      const result: ImportResult = { added: 0, updated: 0, skipped: 0, errors: [] }
+      if (this.scanRunning) {
+        result.errors.push('A scan is already running.')
+        return result
+      }
+      this.scanRunning = true
+      this.scanAbort = cancel
+      const dir = resolve(folder)
+      const emit = (phase: ScanProgress['phase'], found: number, processed: number): void => {
+        hooks.onProgress?.({
+          phase,
+          folder: dir,
+          found,
+          processed,
+          added: result.added,
+          updated: result.updated,
+          skipped: result.skipped,
+          errors: result.errors.length
+        })
+      }
+      try {
+        if (!existsSync(dir)) {
+          result.errors.push(`Folder not found: ${dir}`)
+          emit('done', 0, 0)
+          return result
+        }
+        const files: string[] = []
+        await walkAudioFiles(dir, {
+          shouldCancel: () => cancelled,
+          onError: (badFolder) => {
+            result.errors.push(`Folder could not be read: ${badFolder}`)
+          },
+          onFound: (file) => {
+            files.push(file)
+            if (files.length % 25 === 0) emit('discovering', files.length, 0)
+          }
+        })
+        emit('discovering', files.length, 0)
+        if (cancelled) {
+          emit('done', files.length, 0)
+          return result
+        }
+        const r = await this.importFiles(files, !!hooks.force, {
+          shouldCancel: () => cancelled,
+          onProgress: (done, total) => {
+            if (done % 5 === 0 || done === total) emit('importing', total, done)
+          }
+        })
+        result.added += r.added
+        result.updated += r.updated
+        result.skipped += r.skipped
+        result.errors.push(...r.errors)
+        emit('done', files.length, files.length)
+      } finally {
+        if (this.scanAbort === cancel) this.scanAbort = null
+        this.scanRunning = false
+      }
+      return result
+    })()
+    return { promise, cancel }
+  }
+
+  isScanning(): boolean {
+    return this.scanRunning
+  }
+
+  cancelScan(): void {
+    this.scanAbort?.()
+  }
+
+  /**
+   * Flags local songs inside the scanned folders whose files are gone as missing.
+   * Never removes songs and never flags songs outside the scanned folders, so a
+   * temporarily unavailable drive cannot mark its songs.
+   */
+  markMissingInFolders(folders: string[]): number {
+    const roots = folders.map((f) => resolve(f))
+    const rows = this.db.all<{ id: number; path: string }>("SELECT id, path FROM songs WHERE source = 'local' AND path <> '' AND missing = 0")
+    const toMark: number[] = []
+    for (const row of rows) {
+      const inFolder = roots.some((root) => row.path === root || row.path.startsWith(root.endsWith(sep) ? root : root + sep))
+      if (!inFolder) continue
+      if (!existsSync(row.path)) toMark.push(row.id)
+    }
+    if (toMark.length) {
+      this.db.transaction(() => {
+        for (const id of toMark) this.db.run('UPDATE songs SET missing = 1 WHERE id = ?', [id])
+      })
+      this.onChanged()
+    }
+    return toMark.length
+  }
+
+  /** Scans all folders in sequence, emitting progress, then flags missing files inside them. */
+  async scanFolders(folders: string[], hooks: { onProgress?: (p: ScanProgress) => void } = {}): Promise<ImportResult> {
+    const combined: ImportResult = { added: 0, updated: 0, skipped: 0, errors: [] }
+    const scanned: string[] = []
+    for (const folder of folders) {
+      if (this.scanRunning) break
+      if (!existsSync(folder)) {
+        combined.errors.push(`Folder not found: ${folder}`)
+        continue
+      }
+      const r = await this.scanFolder(folder, hooks).promise
+      if (r.errors.includes('A scan is already running.')) break
+      scanned.push(folder)
+      combined.added += r.added
+      combined.updated += r.updated
+      combined.skipped += r.skipped
+      combined.errors.push(...r.errors)
+    }
+    this.markMissingInFolders(scanned)
+    return combined
+  }
+
   async importFolder(folder: string): Promise<ImportResult> {
     const dir = resolve(folder)
     const files: string[] = []
-    walkAudioFiles(dir, files)
-    const result = await this.importFiles(files)
-    return result
+    await walkAudioFiles(dir, { onFound: (file) => files.push(file) })
+    return this.importFiles(files)
   }
 
   removeSong(id: number, deleteFile = false): { ok: boolean; error?: string } {
@@ -284,9 +477,11 @@ export class LibraryManager {
         return { ok: false, error: `Could not delete the file: ${(err as Error).message}` }
       }
     }
-    this.db.run('DELETE FROM playlist_songs WHERE song_id = ?', [id])
-    this.db.run('DELETE FROM history WHERE song_id = ?', [id])
-    this.db.run('DELETE FROM songs WHERE id = ?', [id])
+    this.db.transaction(() => {
+      this.db.run('DELETE FROM playlist_songs WHERE song_id = ?', [id])
+      this.db.run('DELETE FROM history WHERE song_id = ?', [id])
+      this.db.run('DELETE FROM songs WHERE id = ?', [id])
+    })
     this.onChanged()
     return { ok: true }
   }
@@ -370,7 +565,6 @@ export class LibraryManager {
   private syncIdFor(id: number): string {
     const row = this.db.get<{ sync_id: string | null }>('SELECT sync_id FROM playlists WHERE id = ?', [id])
     if (row?.sync_id) return row.sync_id
-    const { randomUUID } = require('node:crypto') as typeof import('node:crypto')
     const syncId = randomUUID()
     this.db.run('UPDATE playlists SET sync_id = ? WHERE id = ?', [syncId, id])
     return syncId
@@ -378,14 +572,17 @@ export class LibraryManager {
 
   createPlaylist(name: string, songIds: number[] = [], opts: Partial<{ description: string; coverUrl: string | null; source: 'local' | 'platform'; platform: string | null; externalUrl: string | null }> = {}): PlaylistWithSongs {
     const now = Date.now()
-    const { lastId } = this.db.run(
-      'INSERT INTO playlists (name, description, cover_url, created_at, updated_at, source, platform, external_url) VALUES (?,?,?,?,?,?,?,?)',
-      [name.trim() || 'New Playlist', opts.description || '', opts.coverUrl ?? null, now, now, opts.source || 'local', opts.platform ?? null, opts.externalUrl ?? null]
-    )
-    this.syncIdFor(lastId)
-    this.setPlaylistSongs(lastId, songIds)
+    const id = this.db.transaction(() => {
+      const { lastId } = this.db.run(
+        'INSERT INTO playlists (name, description, cover_url, created_at, updated_at, source, platform, external_url) VALUES (?,?,?,?,?,?,?,?)',
+        [name.trim() || 'New Playlist', opts.description || '', opts.coverUrl ?? null, now, now, opts.source || 'local', opts.platform ?? null, opts.externalUrl ?? null]
+      )
+      this.syncIdFor(lastId)
+      this.setPlaylistSongs(lastId, songIds)
+      return lastId
+    })
     this.onChanged()
-    return this.getPlaylist(lastId)!
+    return this.getPlaylist(id)!
   }
 
   renamePlaylist(id: number, name: string, description?: string): void {
@@ -399,8 +596,10 @@ export class LibraryManager {
 
   deletePlaylist(id: number): void {
     const now = Date.now()
-    this.db.run('UPDATE playlists SET deleted = 1, updated_at = ? WHERE id = ?', [now, id])
-    this.db.run('DELETE FROM playlist_songs WHERE playlist_id = ?', [id])
+    this.db.transaction(() => {
+      this.db.run('UPDATE playlists SET deleted = 1, updated_at = ? WHERE id = ?', [now, id])
+      this.db.run('DELETE FROM playlist_songs WHERE playlist_id = ?', [id])
+    })
     this.onChanged()
   }
 
@@ -428,6 +627,8 @@ export class LibraryManager {
     let pos = 0
     for (const songId of songIds) {
       if (seen.has(songId)) continue
+      const songExists = this.db.get('SELECT 1 AS x FROM songs WHERE id = ?', [songId])
+      if (!songExists) continue
       seen.add(songId)
       this.db.run('INSERT INTO playlist_songs (playlist_id, song_id, position, added_at) VALUES (?,?,?,?)', [playlistId, songId, pos++, now])
     }
@@ -435,34 +636,44 @@ export class LibraryManager {
   }
 
   addSongsToPlaylist(id: number, songIds: number[]): void {
-    const maxRow = this.db.get<{ m: number | null }>('SELECT MAX(position) AS m FROM playlist_songs WHERE playlist_id = ?', [id])
-    let pos = (maxRow?.m ?? -1) + 1
-    const now = Date.now()
-    for (const songId of songIds) {
-      const exists = this.db.get('SELECT 1 AS x FROM playlist_songs WHERE playlist_id = ? AND song_id = ?', [id, songId])
-      if (exists) continue
-      const songExists = this.db.get('SELECT 1 AS x FROM songs WHERE id = ?', [songId])
-      if (!songExists) continue
-      this.db.run('INSERT INTO playlist_songs (playlist_id, song_id, position, added_at) VALUES (?,?,?,?)', [id, songId, pos++, now])
-    }
-    this.db.run('UPDATE playlists SET updated_at = ? WHERE id = ?', [now, id])
+    this.db.transaction(() => {
+      const maxRow = this.db.get<{ m: number | null }>('SELECT MAX(position) AS m FROM playlist_songs WHERE playlist_id = ?', [id])
+      let pos = (maxRow?.m ?? -1) + 1
+      const now = Date.now()
+      for (const songId of songIds) {
+        const exists = this.db.get('SELECT 1 AS x FROM playlist_songs WHERE playlist_id = ? AND song_id = ?', [id, songId])
+        if (exists) continue
+        const songExists = this.db.get('SELECT 1 AS x FROM songs WHERE id = ?', [songId])
+        if (!songExists) continue
+        this.db.run('INSERT INTO playlist_songs (playlist_id, song_id, position, added_at) VALUES (?,?,?,?)', [id, songId, pos++, now])
+      }
+      this.db.run('UPDATE playlists SET updated_at = ? WHERE id = ?', [now, id])
+    })
     this.onChanged()
   }
 
   removeSongFromPlaylist(id: number, songId: number): void {
-    this.db.run('DELETE FROM playlist_songs WHERE playlist_id = ? AND song_id = ?', [id, songId])
-    this.db.run('UPDATE playlists SET updated_at = ? WHERE id = ?', [Date.now(), id])
+    this.db.transaction(() => {
+      this.db.run('DELETE FROM playlist_songs WHERE playlist_id = ? AND song_id = ?', [id, songId])
+      this.db.run('UPDATE playlists SET updated_at = ? WHERE id = ?', [Date.now(), id])
+    })
     this.onChanged()
   }
 
   reorderPlaylist(id: number, songIds: number[]): void {
-    this.db.run('DELETE FROM playlist_songs WHERE playlist_id = ?', [id])
-    const now = Date.now()
-    songIds.forEach((songId, pos) => {
-      const exists = this.db.get('SELECT 1 AS x FROM songs WHERE id = ?', [songId])
-      if (exists) this.db.run('INSERT OR IGNORE INTO playlist_songs (playlist_id, song_id, position, added_at) VALUES (?,?,?,?)', [id, songId, pos, now])
+    this.db.transaction(() => {
+      this.db.run('DELETE FROM playlist_songs WHERE playlist_id = ?', [id])
+      const now = Date.now()
+      const seen = new Set<number>()
+      songIds.forEach((songId, pos) => {
+        if (seen.has(songId)) return
+        const exists = this.db.get('SELECT 1 AS x FROM songs WHERE id = ?', [songId])
+        if (!exists) return
+        seen.add(songId)
+        this.db.run('INSERT OR IGNORE INTO playlist_songs (playlist_id, song_id, position, added_at) VALUES (?,?,?,?)', [id, songId, pos, now])
+      })
+      this.db.run('UPDATE playlists SET updated_at = ? WHERE id = ?', [now, id])
     })
-    this.db.run('UPDATE playlists SET updated_at = ? WHERE id = ?', [now, id])
     this.onChanged()
   }
 
@@ -504,10 +715,11 @@ export class LibraryManager {
   }
 
   close(): void {
+    this.scanAbort?.()
+    this.scanAbort = null
     for (const w of this.watchers.values()) w.close()
     this.watchers.clear()
     for (const t of this.watchTimers.values()) clearTimeout(t)
     this.watchTimers.clear()
   }
 }
-

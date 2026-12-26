@@ -23,7 +23,7 @@ function scheduleRefresh(): void {
   }, 120)
 }
 
-export const useLibrary = create<LibraryState>()((set, get) => ({
+export const useLibrary = create<LibraryState>()((set) => ({
   songs: [],
   playlists: [],
   loading: true,

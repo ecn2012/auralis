@@ -30,12 +30,12 @@ export function AlbumDetailPage({ albumKey }: { albumKey: string }): React.JSX.E
         <div className="relative flex flex-col gap-6 md:flex-row md:items-end">
           <Artwork src={coverSrc(album)} seed={album.name + album.artist} className="h-[196px] w-[196px] rounded-3xl shadow-[0_30px_70px_-24px_rgba(0,0,0,0.9)] ring-1 ring-white/10" iconClassName="h-16 w-16" />
           <div className="min-w-0 flex-1">
-            <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-white/40">Album</p>
+            <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-white/65">Album</p>
             <h1 className="text-gradient font-display text-[34px] font-semibold leading-tight tracking-tight">{album.name}</h1>
             <button onClick={() => navigate(`artist/${encodeURIComponent(album.artist)}`)} className="mt-1.5 text-sm font-medium text-white/60 transition hover:text-white">
               {album.artist}
             </button>
-            <p className="mt-2 text-xs text-white/40">
+            <p className="mt-2 text-xs text-white/65">
               {album.year ? `${album.year} · ` : ''}
               {pluralize(album.songs.length, 'song')} · {formatLongDuration(total)}
             </p>
@@ -87,9 +87,9 @@ export function ArtistDetailPage({ artistName }: { artistName: string }): React.
             </div>
           )}
           <div className="min-w-0 flex-1">
-            <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-white/40">Artist</p>
+            <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-white/65">Artist</p>
             <h1 className="text-gradient font-display text-[34px] font-semibold leading-tight tracking-tight">{artist.name}</h1>
-            <p className="mt-2 text-xs text-white/40">
+            <p className="mt-2 text-xs text-white/65">
               {pluralize(artist.songs.length, 'song')} · {pluralize(artist.albums.length, 'album')} · {formatLongDuration(total)}
             </p>
             <div className="mt-4 flex gap-2">

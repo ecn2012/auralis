@@ -1,9 +1,9 @@
-import { app, BrowserWindow, globalShortcut, Menu, nativeImage, Tray } from 'electron'
+import { app, BrowserWindow, globalShortcut, Menu, nativeImage, Tray, type WebContents } from 'electron'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { openDb } from './db'
+import { openDbDetailed } from './db'
 import { SettingStore } from './settings'
-import { LibraryManager } from './library'
+import { LibraryManager, type ScanProgress } from './library'
 import { HistoryManager } from './history'
 import { AuthManager } from './auth'
 import { PlatformManager } from './platforms'
@@ -12,6 +12,7 @@ import { SyncManager } from './sync'
 import { registerIpc, getLastMiniState, type IpcContext } from './ipc'
 import { handleMediaProtocol, registerMediaScheme } from './protocol'
 import { UpdateChecker } from './updater'
+import { BackupManager } from './backup'
 import { runHarness } from './harness'
 
 
@@ -89,6 +90,11 @@ function rendererUrl(hash?: string): { url?: string; file?: string; hash?: strin
   return { file: join(__dirname, '../renderer/index.html'), hash: hash ? `/${hash}` : undefined }
 }
 
+/** Sends a player command to the main window (tray, media keys). */
+function sendPlayerCommand(cmd: Record<string, unknown>): void {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('mini:command-received', cmd)
+}
+
 // ---------- Windows ----------
 
 function createMainWindow(): BrowserWindow {
@@ -119,6 +125,13 @@ function createMainWindow(): BrowserWindow {
   })
   win.on('maximize', () => win.webContents.send('window:maximized', true))
   win.on('unmaximize', () => win.webContents.send('window:maximized', false))
+  // Electrons minimize event has no preventDefault; hide the window right after it minimizes.
+  win.on('minimize', () => {
+    if (!isQuitting && ctx?.settings.current.minimizeToTray) {
+      win.restore()
+      win.hide()
+    }
+  })
   win.on('close', (event) => {
     if (!isQuitting && ctx?.settings.current.closeToTray) {
       event.preventDefault()
@@ -137,21 +150,42 @@ function createMainWindow(): BrowserWindow {
   win.on('closed', () => {
     if (mainWindow === win) mainWindow = null
   })
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) void import('electron').then(({ shell }) => shell.openExternal(url))
-    return { action: 'deny' }
-  })
-  win.webContents.on('will-navigate', (event, url) => {
-    if (url !== win.webContents.getURL() && !url.startsWith('http://localhost') && !url.startsWith('http://127.0.0.1')) {
-      event.preventDefault()
-    }
-  })
+  guardNavigation(win.webContents)
 
   const target = rendererUrl()
   if (target.url) void win.loadURL(target.url)
   else void win.loadFile(target.file!, { hash: target.hash })
 
   return win
+}
+
+/** Opens http(s) links in the default browser and denies everything else. */
+function guardNavigation(contents: WebContents): void {
+  contents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) {
+      void import('electron')
+        .then(({ shell }) => shell.openExternal(url))
+        .catch((err) => console.warn('[window] could not open external link', err))
+    }
+    return { action: 'deny' }
+  })
+  contents.on('will-navigate', (event, url) => {
+    if (!isNavigationAllowed(contents, url)) event.preventDefault()
+  })
+}
+
+/** In development only the dev server origin may be navigated to; production pages never navigate away. */
+function isNavigationAllowed(contents: WebContents, url: string): boolean {
+  if (url === contents.getURL()) return true
+  const dev = rendererUrl()
+  if (!dev.url) return false
+  try {
+    const allowed = new URL(dev.url)
+    const next = new URL(url)
+    return (allowed.protocol === 'http:' || allowed.protocol === 'https:') && next.protocol === allowed.protocol && next.host === allowed.host
+  } catch {
+    return false
+  }
 }
 
 function openMini(): void {
@@ -183,6 +217,7 @@ function openMini(): void {
     }
   })
   miniWindow.setMenuBarVisibility(false)
+  guardNavigation(miniWindow.webContents)
   miniWindow.once('ready-to-show', () => miniWindow?.show())
   miniWindow.webContents.on('did-finish-load', () => {
     const state = getLastMiniState()
@@ -231,9 +266,9 @@ function buildTray(): void {
       Menu.buildFromTemplate([
         { label: 'Open Auralis', click: () => showMain() },
         { type: 'separator' },
-        { label: 'Play / Pause', click: () => mainWindow?.webContents.send('mini:command-received', { type: 'toggle' }) },
-        { label: 'Next track', click: () => mainWindow?.webContents.send('mini:command-received', { type: 'next' }) },
-        { label: 'Previous track', click: () => mainWindow?.webContents.send('mini:command-received', { type: 'prev' }) },
+        { label: 'Play / Pause', click: () => sendPlayerCommand({ type: 'toggle' }) },
+        { label: 'Next track', click: () => sendPlayerCommand({ type: 'next' }) },
+        { label: 'Previous track', click: () => sendPlayerCommand({ type: 'prev' }) },
         { type: 'separator' },
         {
           label: 'Quit Auralis',
@@ -254,9 +289,6 @@ function buildTray(): void {
 function registerGlobalShortcuts(): void {
   globalShortcut.unregisterAll()
   if (ctx && !ctx.settings.current.globalShortcuts) return
-  const send = (cmd: Record<string, unknown>): void => {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('mini:command-received', cmd)
-  }
   const bindings: Array<[string, Record<string, unknown>]> = [
     ['MediaPlayPause', { type: 'toggle' }],
     ['MediaNextTrack', { type: 'next' }],
@@ -265,10 +297,31 @@ function registerGlobalShortcuts(): void {
   ]
   for (const [accelerator, cmd] of bindings) {
     try {
-      globalShortcut.register(accelerator, () => send(cmd))
+      // Only register when the key is not already owned by another application.
+      if (globalShortcut.isRegistered(accelerator)) continue
+      const ok = globalShortcut.register(accelerator, () => sendPlayerCommand(cmd))
+      if (!ok) console.warn('[shortcuts] media key already in use:', accelerator)
     } catch (err) {
       console.warn('[shortcuts] could not register', accelerator, err)
     }
+  }
+}
+
+function applyLoginItem(): void {
+  try {
+    // In development process.execPath is electron.exe; it needs the app path as an argument.
+    const exe = process.execPath
+    const args = app.isPackaged ? [] : [app.getAppPath()]
+    app.setLoginItemSettings({ openAtLogin: !!ctx?.settings.current.launchOnStartup, path: exe, args })
+  } catch (err) {
+    console.warn('[startup] could not set login item', err)
+  }
+}
+
+/** Sends scan progress to every open window. */
+function emitScanProgress(progress: ScanProgress): void {
+  for (const win of [mainWindow, miniWindow]) {
+    if (win && !win.isDestroyed()) win.webContents.send('library:scan-progress', progress)
   }
 }
 
@@ -287,7 +340,10 @@ async function bootstrap(): Promise<void> {
   const savedPlaylistsDir = app.getPath('music')
   mkdirSync(savedPlaylistsDir, { recursive: true })
 
-  const db = await openDb(join(userData, 'auralis.db'))
+  const opened = await openDbDetailed(join(userData, 'auralis.db'))
+  const db = opened.db
+  if (opened.backupPath) console.log('[db] backup written before migration:', opened.backupPath)
+  if (opened.recoveredFromCorrupt) console.warn('[db] started with a fresh database; the unreadable file was kept as a backup')
   const settings = new SettingStore(db, savedPlaylistsDir)
   if (!settings.current.downloadDir) settings.current.downloadDir = join(savedPlaylistsDir, 'Auralis Downloads')
   try {
@@ -304,6 +360,11 @@ async function bootstrap(): Promise<void> {
   }
 
   const library = new LibraryManager(db, coversDir, notifyChanged)
+  try {
+    library.normalizePlaylistOrder()
+  } catch (err) {
+    console.warn('[db] playlist order normalization skipped', err)
+  }
   const history = new HistoryManager(db)
   const auth = new AuthManager(db, () => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('auth:changed')
@@ -343,6 +404,11 @@ async function bootstrap(): Promise<void> {
     }
   )
   updaterRef = updater
+  const backup = new BackupManager(db, settings, coversDir, join(userData, 'recovery-backups'), app.getVersion(), {
+    onProgress: (progress) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('backup:progress', progress)
+    }
+  })
 
   ctx = {
     db,
@@ -353,6 +419,7 @@ async function bootstrap(): Promise<void> {
     platforms,
     downloads,
     sync,
+    backup,
     coversDir,
     resourcesDir: resourcesDir(),
     getMainWindow: () => mainWindow,
@@ -362,14 +429,11 @@ async function bootstrap(): Promise<void> {
     setMiniAlwaysOnTop,
     checkUpdates: () => updater.check(),
     getUpdateStatus: () => updater.lastStatus,
+    emitScanProgress,
     refreshIntegration: () => {
       buildTray()
       registerGlobalShortcuts()
-      try {
-        app.setLoginItemSettings({ openAtLogin: !!ctx?.settings.current.launchOnStartup, path: process.execPath, args: [] })
-      } catch (err) {
-        console.warn('[startup] could not set login item', err)
-      }
+      applyLoginItem()
       library.watchFolders(settings.current.autoScanFolders ? settings.current.libraryFolders : [])
     }
   }
@@ -378,16 +442,18 @@ async function bootstrap(): Promise<void> {
   mainWindow = createMainWindow()
   buildTray()
   registerGlobalShortcuts()
+  applyLoginItem()
 
   // Background tasks that must not delay the first paint.
   setTimeout(() => {
     if (settings.current.autoScanFolders) library.watchFolders(settings.current.libraryFolders)
     if (settings.current.autoScanOnStartup && settings.current.libraryFolders.length) {
-      void (async () => {
-        for (const folder of settings.current.libraryFolders) {
-          if (existsSync(folder)) await library.importFolder(folder)
-        }
-      })()
+      void library
+        .scanFolders(settings.current.libraryFolders, { onProgress: emitScanProgress })
+        .then((res) => {
+          if (res.added || res.updated) notifyChanged()
+        })
+        .catch((err) => console.warn('[library] startup scan failed', err))
     }
   }, 1500)
   setTimeout(() => {
@@ -412,7 +478,13 @@ app.on('before-quit', () => {
     ctx?.auth.endEphemeralSessions()
     updaterRef?.stopAuto()
     ctx?.library.close()
+    ctx?.downloads.shutdown()
+    ctx?.sync.shutdown()
     globalShortcut.unregisterAll()
+    if (tray) {
+      tray.destroy()
+      tray = null
+    }
     ctx?.db.close()
   } catch (err) {
     console.warn('[quit] cleanup error', err)

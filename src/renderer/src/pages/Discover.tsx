@@ -109,7 +109,7 @@ export function DiscoverPage(): React.JSX.Element {
             <Sparkles className="h-4 w-4 text-[color:var(--accent)]" /> Search music
           </p>
           <div className="flex flex-wrap gap-2.5">
-            <select className="input !w-52" value={source} onChange={(e) => { setSource(e.target.value); setResults(null); setError('') }}>
+            <select className="input !w-52" aria-label="Search source" value={source} onChange={(e) => { setSource(e.target.value); setResults(null); setError('') }}>
               <option value="local" className="bg-[#140f2c]">My library</option>
               {searchable.map((p) => (
                 <option key={p.id} value={p.id} className="bg-[#140f2c]">
@@ -118,9 +118,10 @@ export function DiscoverPage(): React.JSX.Element {
               ))}
             </select>
             <div className="relative min-w-[220px] flex-1">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-white/30" />
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-white/60" />
               <input
                 className="input !pl-10"
+                aria-label="Search music"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && void runSearch()}
@@ -134,25 +135,25 @@ export function DiscoverPage(): React.JSX.Element {
           {source === 'local' && query.trim() && (
             <div className="mt-4 space-y-1">
               {localResults.length === 0 ? (
-                <p className="px-2 py-4 text-sm text-white/40">Nothing in your library matches “{query}”.</p>
+                <p className="px-2 py-4 text-sm text-white/65">Nothing in your library matches “{query}”.</p>
               ) : (
                 localResults.map((song, i) => (
                   <button key={song.id} onClick={() => usePlayer.getState().playQueue(localResults, i)} className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition hover:bg-white/[0.05]">
                     <Artwork src={song.coverPath ? `auralis-media://local/${encodeURIComponent(song.coverPath)}` : song.coverUrl} seed={song.album || song.title} className="h-10 w-10 rounded-lg" iconClassName="h-4 w-4" />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[13.5px] font-medium text-white/90">{song.title}</span>
-                      <span className="block truncate text-xs text-white/45">{song.artist} · {song.album}</span>
+                      <span className="block truncate text-xs text-white/65">{song.artist} · {song.album}</span>
                     </span>
-                    <span className="text-xs tabular-nums text-white/35">{formatTime(song.duration)}</span>
+                    <span className="text-xs tabular-nums text-white/60">{formatTime(song.duration)}</span>
                   </button>
                 ))
               )}
             </div>
           )}
-          {error && <p className="mt-3 text-xs text-rose-300">{error}</p>}
+          {error && <p role="alert" className="mt-3 text-xs text-rose-300">{error}</p>}
           {source !== 'local' && results && results.length > 0 && (
             <div className="mt-4 space-y-1">
-              <p className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-white/35">
+              <p className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-white/60">
                 {platformLabel(source)} results · {results.length}
               </p>
               {results.map((track) => (
@@ -160,7 +161,7 @@ export function DiscoverPage(): React.JSX.Element {
                   <Artwork src={track.artworkUrl} seed={track.title} className="h-10 w-10 rounded-lg" iconClassName="h-4 w-4" />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[13.5px] font-medium text-white/90">{track.title}</p>
-                    <p className="truncate text-xs text-white/45">{track.artist}{track.duration ? ` · ${formatTime(track.duration)}` : ''}</p>
+                    <p className="truncate text-xs text-white/65">{track.artist}{track.duration ? ` · ${formatTime(track.duration)}` : ''}</p>
                   </div>
                   <button className="btn-ghost !px-3 !py-1.5 !text-xs" onClick={() => void addExternal(track, source)}>
                     <Plus className="h-3.5 w-3.5" /> Add
@@ -197,9 +198,9 @@ export function DiscoverPage(): React.JSX.Element {
                 <PlatformBadge platform={p.id} size="h-11 w-11" iconClass="h-6 w-6" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold text-white">{p.name}</span>
-                  <span className="block truncate text-xs text-white/45">{p.connected ? 'Connected' : p.state === 'needs-config' ? 'Needs developer credentials' : p.state === 'link-only' ? 'Link detection only' : 'Not connected'}</span>
+                  <span className="block truncate text-xs text-white/65">{p.connected ? 'Connected' : p.state === 'needs-config' ? 'Needs developer credentials' : p.state === 'link-only' ? 'Link detection only' : 'Not connected'}</span>
                 </span>
-                <Plus className="h-4 w-4 text-white/35" />
+                <Plus className="h-4 w-4 text-white/60" />
               </motion.button>
             ))}
           </div>

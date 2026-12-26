@@ -14,8 +14,8 @@ Windows 10/11 (x64) builds are attached to the [latest release](https://github.c
 
 | File | What it is |
 | --- | --- |
-| `Auralis-1.1.0-setup.exe` | Installer (choose the folder, creates Desktop and Start Menu shortcuts, adds an uninstaller) |
-| `Auralis-1.1.0-portable.exe` | Portable single-file build — no installation, keeps its data in `%APPDATA%\Auralis` |
+| `Auralis-1.2.0-setup.exe` | Installer for Auralis 1.2.0 (choose the folder, creates Desktop and Start Menu shortcuts, adds an uninstaller) |
+| `Auralis-1.2.0-portable.exe` | Portable single-file build of Auralis 1.2.0 — no installation, keeps its data in `%APPDATA%\Auralis` |
 
 The builds are not code-signed, so Windows SmartScreen can show a warning for a new publisher. Choose **More info → Run anyway** if you trust the source.
 
@@ -24,7 +24,7 @@ Full instructions: [docs/INSTALLATION.md](docs/INSTALLATION.md)
 ## What it does
 
 - **Local library** — import files or whole folders (also drag and drop), tags and embedded cover art are read with `music-metadata`, library changes are watched, and duplicate files are skipped. Albums, artists, genres, recently played and recently added views are built from your library.
-- **Playback** — one HTML audio engine with queue, shuffle, repeat off/all/one, seek, volume, mute, gapless preloading, resume-where-you-left-off and a sleep timer (timer or end of track).
+- **Playback** — HTML audio engine (a second element is used only for crossfades) with queue management (play next, remove, reorder, clear, save as playlist, restore recent queues), shuffle, repeat off/all/one, optional crossfade (off by default; 2, 3, 5, 8 or 10 seconds), seek, volume, mute, gapless preloading, resume-where-you-left-off and a sleep timer (timer or end of track).
 - **Equaliser & visualiser** — a real 10-band Web Audio equaliser with presets and a live bar / wave / circle / spectrum visualiser fed by an `AnalyserNode`.
 - **Lyrics** — automatic online lookup when a local song has no lyrics (LRCLIB, free, no account), plus synced `.lrc` (timestamps) or plain lyrics, loaded from the file, saved per song, or converted from plain text to timed lines.
 - **Playlists, favourites & history** — create, rename, describe, duplicate, reorder (drag), delete and play playlists; favourite songs; listening history and listening statistics (plays, minutes, top artists/albums). Listens count real playback time, so skipping or seeking does not inflate history.
@@ -32,12 +32,14 @@ Full instructions: [docs/INSTALLATION.md](docs/INSTALLATION.md)
 - **Mini player** — a compact always-on-top window that mirrors the main player over IPC; media keys (play/pause, next, previous, stop) work system-wide.
 - **App accounts** — local accounts with scrypt password hashing, recovery codes, multiple sessions, profile editing and password change. Nothing leaves your machine unless you turn on cloud sync.
 - **Cloud sync (optional)** — syncs playlists, favourites, history, settings and metadata edits to the bundled sync server (`server/sync-server.mjs`) or your own deployment, with last-write-wins merging and delete tombstones.
+- **Backup & restore** — create versioned, integrity-checked backups of settings, playlists and folders, favourites, listening history, lyrics, track details and cached artwork. Restore with **Merge** or **Replace** after a preview. A recovery backup is created and verified before every restore, database changes run in one transaction, and a failed restore rolls back cleanly. Missing music files never remove library entries. Music files stay out of normal backups; an optional off-by-default switch copies them too. Restored music files never overwrite an existing file and are never written into Windows, Program Files, ProgramData or Startup folders.
 - **Downloads** — download direct audio links (`.mp3`, `.wav`, `.flac`, `.m4a`, `.aac`, `.ogg`, `.opus`) with progress, pause/resume, cancel and auto-import into the library.
 - **Platforms** — connect Spotify, YouTube Music, SoundCloud, Apple Music and Audiomack links, with their real brand icons. See [Platforms & honest limits](#platforms--honest-limits).
 - **Automatic update checker** — checks GitHub Releases shortly after startup and every 6 hours, shows a notice when a newer version is ready, and links to its download. Manual check and on/off switch live in Settings → About Auralis.
 - **Themes** — four themes (Midnight, Violet Dusk, Deep Ocean, Ember), custom accent colour, reduced-motion support, keyboard shortcuts.
+- **Accessibility** — screen-reader labels on icon buttons, labelled form fields, dialogs that trap and restore keyboard focus, visible focus rings, readable text contrast, polite live regions for notifications and reduced-motion support that follows Windows or the in-app setting.
 
-More detail: [docs/FEATURES.md](docs/FEATURES.md)
+What changed in 1.2.0: [docs/CHANGELOG.md](docs/CHANGELOG.md). More detail: [docs/FEATURES.md](docs/FEATURES.md)
 
 ### Screenshots
 
@@ -97,14 +99,14 @@ npm run build:win      # installer + portable into release/
 npm run dev            # development with hot reload
 ```
 
-`npm run build:win` writes `release/Auralis-1.1.0-setup.exe`, `release/Auralis-1.1.0-portable.exe` and the unpacked app under `release/win-unpacked/`.
+`npm run build:win` writes `release/Auralis-1.2.0-setup.exe`, `release/Auralis-1.2.0-portable.exe` and the unpacked app under `release/win-unpacked/`.
 
 More: [docs/BUILD.md](docs/BUILD.md) · [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
 
 ## Testing
 
-- `npm test` — 35 Vitest unit tests covering URL detection, LRC parsing, equaliser helpers, validation, sync merging and the sync server API.
-- `npm run smoke` — drives the built Electron app with real WAV files and a private sync server: import, tags, playlists, playback (play, seek, pause, volume, next), history, lyrics, settings, account lifecycle (register, login, logout, password change, sessions, recovery reset), Spotify public resolve, a real HTTP download, protected-link rejection and cloud sync. Result on this release: **38 passed, 0 failed**.
+- `npm test` — 187 Vitest unit tests in 20 files covering URL detection, LRC parsing and line re-timing, equaliser helpers, validation, sync merging, the sync server API, listening history helpers, lyrics lookup, update checks, database reliability and the v1 to v2 migration, settings persistence (including the Phase 4 keys and Phase 5 backup settings), library scanning, smart library grouping, sorting, search and filters, playlist folders, bulk edits, duplication and ordering, metadata editing and missing-field detection, duplicate detection, crossfade timing and curves, queue/shuffle/repeat rules, keyboard shortcut parsing, matching and sanitising, remaining time, visualiser styles and output device helpers, a read-only check of a real 1.1.0 database copy, and backup creation, manifest and integrity validation, merge and replace round trips, duplicate handling, missing files, optional music files (including checksum checks before listing, preview and restore), corrupted archives, unsupported versions, recovery backups, recovery verification failure, failed-restore rollback and file cleanup, playlist tombstone revival, local profile preservation, deletion, legacy database/settings compatibility and protected restore-path blocking. Playlist tests also cover the single batched playlist-with-songs query.
+- `npm run smoke` — drives the built Electron app with real WAV files and a private sync server: import, tags, playlists, playback (play, seek, pause, volume, next, crossfade hand-over, rapid skipping, missing file), history, lyrics, settings, queue actions (play next, reorder, remove, clear, save as playlist, restore), shuffle/repeat, account lifecycle (register, login, logout, password change, sessions, recovery reset), Spotify public resolve, a real HTTP download, protected-link rejection and cloud sync. Phase 4 checks cover new settings, shortcut sanitising, the real mute shortcut, typing guards, output device fallback, lyric re-timing and reload. Phase 5 checks cover backup creation and validation, merge and replace previews and restores, recovery backups, corrupted-backup rejection, the optional music-file backup and deletion. Phase 6 checks cover play, pause and keyboard resume, previous/next/seek, volume and mute, visualiser and equaliser toggles, missing-file handling, reduced motion, toast live regions, dialog focus trapping and restore, and an accessible-name sweep of visible buttons and form fields across ten pages. Result on this release: **91 passed, 0 failed** in two runs in a row, and in two runs of the packaged 1.2.0 app.
 - `npm run typecheck`, `npm run lint`.
 
 Details: [docs/TESTING.md](docs/TESTING.md)
@@ -138,10 +140,11 @@ auralis/
 - [Building & releasing](docs/BUILD.md)
 - [Testing](docs/TESTING.md)
 - [Troubleshooting](docs/TROUBLESHOOTING.md)
+- [Changelog](docs/CHANGELOG.md)
 
 ## Privacy
 
-Auralis stores your library, playlists, history, settings and local account in `%APPDATA%\Auralis` (SQLite database, covers, lyrics). It makes network requests only when you use features that need them: resolving a pasted link, connecting a platform, downloading a direct audio link, checking for or using cloud sync, looking up links through public oEmbed endpoints, looking up lyrics on LRCLIB (when automatic lyrics lookup is on) and checking GitHub Releases for updates (when automatic update checks are on, every 6 hours). There is no telemetry and no analytics. Both automatic checks can be turned off in Settings.
+Auralis stores your library, playlists, history, settings and local account in `%APPDATA%\Auralis` (SQLite database, covers, lyrics). Backups are written only to the backup folder you choose. It makes network requests only when you use features that need them: resolving a pasted link, connecting a platform, downloading a direct audio link, checking for or using cloud sync, looking up links through public oEmbed endpoints, looking up lyrics on LRCLIB (when automatic lyrics lookup is on) and checking GitHub Releases for updates (when automatic update checks are on, every 6 hours). There is no telemetry and no analytics. Both automatic checks can be turned off in Settings.
 
 ## Disclaimer
 

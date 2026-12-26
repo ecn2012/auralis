@@ -59,6 +59,32 @@ export function currentLyricIndex(lines: LyricLine[], time: number): number {
   return idx
 }
 
+/**
+ * Returns the LRC text with the timestamp of one line changed. `lineIndex` is the index in
+ * parseLyrics() output. When the line has no timestamp it is added and the lines are sorted.
+ * Returns null when the index is out of range.
+ */
+export function retimeLine(raw: string, lineIndex: number, time: number): string | null {
+  const lines = parseLyrics(raw)
+  const target = lines[lineIndex]
+  if (!target) return null
+  const safe = Math.max(0, Number.isFinite(time) ? time : 0)
+  const text = target.text.replace(/\[/g, '(').replace(/\]/g, ')')
+  const entries: LyricLine[] = lines.map((line, i) => (i === lineIndex ? { time: safe, text } : { time: line.time, text: line.text }))
+  // Timed lines sort by time; lines without a timestamp keep their order at the end.
+  entries.sort((a, b) => (a.time ?? Number.POSITIVE_INFINITY) - (b.time ?? Number.POSITIVE_INFINITY))
+  return entries.map((l) => (l.time === null ? l.text : `[${formatLrcTime(l.time)}]${l.text ? ` ${l.text}` : ''}`)).join('\n')
+}
+
+/** Formats seconds as [mm:ss.xx]. */
+export function formatLrcTime(seconds: number): string {
+  const total = Math.round(Math.max(0, Number.isFinite(seconds) ? seconds : 0) * 100)
+  const m = Math.floor(total / 6000)
+  const s = Math.floor((total % 6000) / 100)
+  const cs = total % 100
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}`
+}
+
 /** Converts plain lyrics into simple LRC by distributing lines evenly over the duration. */
 export function plainToLrc(text: string, duration: number): string {
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)

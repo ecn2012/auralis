@@ -4,17 +4,17 @@ Auralis is built for **Windows 10 and Windows 11 (x64)**.
 
 ## Option 1 — Installer (recommended)
 
-1. Download `Auralis-1.1.0-setup.exe` from the [latest release](https://github.com/ecn2012/auralis/releases/latest).
+1. Download `Auralis-1.2.0-setup.exe` from the [latest release](https://github.com/ecn2012/auralis/releases/latest).
 2. Run it. Windows SmartScreen may warn because the build is not code-signed: choose **More info → Run anyway**.
 3. Pick an installation folder (per-user install, no administrator rights needed).
 4. The installer creates a Desktop shortcut, a Start Menu entry and an uninstaller (**Settings → Apps → Installed apps → Auralis**).
 5. Launch **Auralis** from the Start Menu or Desktop.
 
-Uninstalling does not delete your library database, playlists or covers. They live in `%APPDATA%\Auralis` and can be removed with **Settings → Data Management → Reset**.
+Uninstalling does not delete your library database, playlists or covers. They live in `%APPDATA%\Auralis`. **Settings → Data Management → Reset preferences** only resets your preferences; to remove all data as well, delete `%APPDATA%\Auralis`.
 
 ## Option 2 — Portable build
 
-1. Download `Auralis-1.1.0-portable.exe` from the release page.
+1. Download `Auralis-1.2.0-portable.exe` from the release page.
 2. Put it in any folder and run it. Nothing is installed.
 
 The portable build still keeps its database and settings in `%APPDATA%\Auralis` so data is shared with an installed copy.

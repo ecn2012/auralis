@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { currentLyricIndex, hasTimestamps, parseLyrics, plainToLrc } from '../src/shared/lrc'
+import { currentLyricIndex, formatLrcTime, hasTimestamps, parseLyrics, plainToLrc, retimeLine } from '../src/shared/lrc'
 
 describe('parseLyrics', () => {
   it('parses synced LRC lines with hundredths and milliseconds', () => {
@@ -54,5 +54,47 @@ describe('lyric helpers', () => {
     const lrc = plainToLrc('first\nsecond\nthird', 30)
     expect(hasTimestamps(lrc)).toBe(true)
     expect(parseLyrics(lrc).map((l) => l.text)).toEqual(['first', 'second', 'third'])
+  })
+})
+
+describe('retimeLine', () => {
+  it('adds a timestamp to one plain line and keeps the other lines', () => {
+    const out = retimeLine('first\nsecond\nthird', 1, 4.25)
+    expect(out).toBe('[00:04.25] second\nfirst\nthird')
+    const lines = parseLyrics(out || '')
+    expect(lines.find((l) => l.text === 'second')?.time).toBe(4.25)
+    expect(lines.find((l) => l.text === 'first')?.time).toBeNull()
+    expect(lines.find((l) => l.text === 'third')?.time).toBeNull()
+  })
+
+  it('replaces an existing timestamp and re-sorts the lines', () => {
+    const raw = '[00:01.00] one\n[00:05.00] two\n[00:09.00] three'
+    expect(retimeLine(raw, 2, 6)).toBe(
+      '[00:01.00] one\n[00:05.00] two\n[00:06.00] three'
+    )
+    expect(retimeLine(raw, 2, 0.5)?.split('\n')[0]).toBe('[00:00.50] three')
+  })
+
+  it('returns null for an unknown line and clamps negative times', () => {
+    expect(retimeLine('only line', 5, 2)).toBeNull()
+    expect(retimeLine('one line', 0, -8)).toBe('[00:00.00] one line')
+    expect(retimeLine('', 0, 1)).toBeNull()
+    expect(retimeLine('one line', 0, Number.NaN)).toBe('[00:00.00] one line')
+  })
+
+  it('replaces bracket characters in the text so LRC parsing stays clean', () => {
+    const out = retimeLine('line [chorus]', 0, 2)
+    expect(out).toBe('[00:02.00] line (chorus)')
+    expect(parseLyrics(out || '')[0]).toEqual({ time: 2, text: 'line (chorus)' })
+  })
+})
+
+describe('formatLrcTime', () => {
+  it('formats minutes, seconds and hundredths', () => {
+    expect(formatLrcTime(0)).toBe('00:00.00')
+    expect(formatLrcTime(65.5)).toBe('01:05.50')
+    expect(formatLrcTime(125.07)).toBe('02:05.07')
+    expect(formatLrcTime(-3)).toBe('00:00.00')
+    expect(formatLrcTime(600)).toBe('10:00.00')
   })
 })

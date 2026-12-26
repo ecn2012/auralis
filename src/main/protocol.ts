@@ -20,6 +20,9 @@ const MIME: Record<string, string> = {
   '.svg': 'image/svg+xml'
 }
 
+const AUDIO_EXT = new Set(['.mp3', '.wav', '.flac', '.aac', '.m4a', '.ogg', '.opus'])
+const IMAGE_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.svg'])
+
 export function registerMediaScheme(): void {
   protocol.registerSchemesAsPrivileged([
     {
@@ -34,13 +37,22 @@ export function mediaUrlForPath(filePath: string): string {
   return `auralis-media://local/${encodeURIComponent(filePath)}`
 }
 
+/** Only media extensions are served through auralis-media; everything else is refused. */
+export function isAllowedMediaPath(filePath: string): boolean {
+  if (!filePath) return false
+  const ext = extname(filePath).toLowerCase()
+  return AUDIO_EXT.has(ext) || IMAGE_EXT.has(ext)
+}
+
 /** Serves local music files and cover art with HTTP range support (needed for seeking). */
 export function handleMediaProtocol(): void {
   protocol.handle('auralis-media', async (request) => {
     try {
       const url = new URL(request.url)
+      if (url.host !== 'local') return new Response('Forbidden', { status: 403 })
       const filePath = decodeURIComponent(url.pathname.replace(/^\/+/, ''))
-      if (!filePath || !existsSync(filePath)) return new Response('Not found', { status: 404 })
+      if (!filePath || !isAllowedMediaPath(filePath)) return new Response('Forbidden', { status: 403 })
+      if (!existsSync(filePath)) return new Response('Not found', { status: 404 })
       const stat = statSync(filePath)
       if (!stat.isFile()) return new Response('Not found', { status: 404 })
       const type = MIME[extname(filePath).toLowerCase()] || 'application/octet-stream'
@@ -76,7 +88,8 @@ export function handleMediaProtocol(): void {
         headers: { ...headers, 'Content-Length': String(stat.size) }
       })
     } catch (err) {
-      return new Response(`Media error: ${(err as Error).message}`, { status: 500 })
+      console.warn('[protocol] media request failed', (err as Error).message)
+      return new Response('Media error', { status: 500 })
     }
   })
 }

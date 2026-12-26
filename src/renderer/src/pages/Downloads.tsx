@@ -16,7 +16,7 @@ function StatusChip({ status }: { status: DownloadItem['status'] }): React.JSX.E
     downloading: { label: 'Downloading', cls: 'border-sky-400/25 bg-sky-400/10 text-sky-200' },
     paused: { label: 'Paused', cls: 'border-amber-400/25 bg-amber-400/10 text-amber-200' },
     completed: { label: 'Completed', cls: 'border-emerald-400/25 bg-emerald-400/10 text-emerald-200' },
-    cancelled: { label: 'Cancelled', cls: 'border-white/10 bg-white/[0.04] text-white/40' },
+    cancelled: { label: 'Cancelled', cls: 'border-white/10 bg-white/[0.04] text-white/65' },
     error: { label: 'Failed', cls: 'border-rose-400/25 bg-rose-400/10 text-rose-200' }
   }
   const s = map[status]
@@ -61,17 +61,17 @@ export function DownloadsPage(): React.JSX.Element {
   const actions = (d: DownloadItem): React.JSX.Element => (
     <div className="flex shrink-0 items-center gap-1">
       {d.status === 'downloading' && (
-        <button className="icon-btn h-8 w-8" onClick={() => void window.auralis.downloads.pause(d.id)} title="Pause download">
+        <button className="icon-btn h-8 w-8" onClick={() => void window.auralis.downloads.pause(d.id)} title="Pause download" aria-label="Pause download">
           <Pause className="h-4 w-4" />
         </button>
       )}
       {(d.status === 'paused' || d.status === 'error') && (
-        <button className="icon-btn h-8 w-8" onClick={() => void window.auralis.downloads.resume(d.id)} title={d.status === 'error' ? 'Retry download' : 'Resume download'}>
+        <button className="icon-btn h-8 w-8" onClick={() => void window.auralis.downloads.resume(d.id)} title={d.status === 'error' ? 'Retry download' : 'Resume download'} aria-label={d.status === 'error' ? 'Retry download' : 'Resume download'}>
           {d.status === 'error' ? <RotateCcw className="h-4 w-4" /> : <Play className="h-4 w-4" />}
         </button>
       )}
       {(d.status === 'downloading' || d.status === 'paused' || d.status === 'queued') && (
-        <button className="icon-btn h-8 w-8 hover:!text-rose-300" onClick={() => void window.auralis.downloads.cancel(d.id)} title="Cancel download">
+        <button className="icon-btn h-8 w-8 hover:!text-rose-300" onClick={() => void window.auralis.downloads.cancel(d.id)} title="Cancel download" aria-label="Cancel download">
           <X className="h-4 w-4" />
         </button>
       )}
@@ -80,13 +80,13 @@ export function DownloadsPage(): React.JSX.Element {
           <button className="btn-ghost !px-2.5 !py-1.5 !text-[11px]" onClick={() => void window.auralis.app.openPath(d.destination)} title="Open the downloaded file">
             <ExternalLink className="h-3.5 w-3.5" /> Open
           </button>
-          <button className="icon-btn h-8 w-8" onClick={() => window.auralis.app.showItemInFolder(d.destination)} title="Show in folder">
+          <button className="icon-btn h-8 w-8" onClick={() => window.auralis.app.showItemInFolder(d.destination)} title="Show in folder" aria-label="Show in folder">
             <FolderOpen className="h-4 w-4" />
           </button>
           {d.songId && (
             <button
               className="icon-btn h-8 w-8"
-              title="Play from library"
+              title="Play from library" aria-label="Play from library"
               onClick={() => {
                 const song = useLibrary.getState().songs.find((s) => s.id === d.songId)
                 if (song) usePlayer.getState().playSong(song)
@@ -99,7 +99,7 @@ export function DownloadsPage(): React.JSX.Element {
         </>
       )}
       {d.status !== 'downloading' && (
-        <button className="icon-btn h-8 w-8 hover:!text-rose-300" onClick={() => void window.auralis.downloads.remove(d.id)} title="Remove from list">
+        <button className="icon-btn h-8 w-8 hover:!text-rose-300" onClick={() => void window.auralis.downloads.remove(d.id)} title="Remove from list" aria-label="Remove from list">
           <Trash2 className="h-4 w-4" />
         </button>
       )}
@@ -122,7 +122,7 @@ export function DownloadsPage(): React.JSX.Element {
               <StatusChip status={d.status} />
               <span className="chip !py-0.5 !text-[10px]">{platformLabel(d.platform)}</span>
             </div>
-            <p className="mt-0.5 truncate text-[11px] text-white/35" title={d.url}>
+            <p className="mt-0.5 truncate text-[11px] text-white/60" title={d.url}>
               {d.filename} · {formatBytes(d.receivedBytes)}{d.totalBytes > 0 ? ` / ${formatBytes(d.totalBytes)}` : ''} · {formatDateTime(d.createdAt)}
             </p>
             {(d.status === 'downloading' || d.status === 'paused' || d.status === 'queued') && (
@@ -158,7 +158,7 @@ export function DownloadsPage(): React.JSX.Element {
 
       {/* Destination */}
       <div className="glass mb-4 flex flex-wrap items-center gap-3 px-5 py-3.5">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-white/40">Save to</span>
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-white/65">Save to</span>
         <span className="selectable min-w-0 flex-1 truncate font-mono text-xs text-white/70" title={settings?.downloadDir}>
           {settings?.downloadDir || '—'}
         </span>
@@ -169,9 +169,10 @@ export function DownloadsPage(): React.JSX.Element {
       <div className="glass mb-4 p-5">
         <div className="flex flex-wrap gap-2.5">
           <div className="relative min-w-[240px] flex-1">
-            <Download className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-white/30" />
+            <Download className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-white/60" />
             <input
               className="input !rounded-2xl !py-3.5 !pl-11"
+              aria-label="Direct audio file URL"
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && void start()}
@@ -198,14 +199,14 @@ export function DownloadsPage(): React.JSX.Element {
         <div className="space-y-6">
           {active.length > 0 && (
             <section>
-              <h2 className="mb-3 font-display text-[17px] font-semibold text-white">In progress <span className="ml-1 text-xs font-normal text-white/35">{active.length}</span></h2>
+              <h2 className="mb-3 font-display text-[17px] font-semibold text-white">In progress <span className="ml-1 text-xs font-normal text-white/60">{active.length}</span></h2>
               <div className="space-y-2">{active.map(renderRow)}</div>
             </section>
           )}
           {history.length > 0 && (
             <section>
               <div className="mb-3 flex items-center justify-between">
-                <h2 className="font-display text-[17px] font-semibold text-white">History <span className="ml-1 text-xs font-normal text-white/35">{history.length}</span></h2>
+                <h2 className="font-display text-[17px] font-semibold text-white">History <span className="ml-1 text-xs font-normal text-white/60">{history.length}</span></h2>
                 <button className="btn-ghost !px-3 !py-1.5 !text-xs" onClick={() => void window.auralis.downloads.clearCompleted()}>
                   Clear completed
                 </button>
