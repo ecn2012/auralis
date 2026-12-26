@@ -1,3 +1,4 @@
+import { app } from 'electron'
 import { createWriteStream, existsSync, mkdirSync, statSync, unlinkSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import type { Db } from './db'
@@ -143,7 +144,7 @@ export class DownloadManager {
     let needRestart = false
 
     try {
-      const headers: Record<string, string> = { 'User-Agent': 'Auralis/1.0 (desktop music player)', Accept: 'audio/*,*/*;q=0.8' }
+      const headers: Record<string, string> = { 'User-Agent': `Auralis/${app.getVersion()} (desktop music player)`, Accept: 'audio/*,*/*;q=0.8' }
       if (resumeFrom > 0) headers.Range = `bytes=${resumeFrom}-`
       const res = await fetch(row.url, { headers, signal: controller.signal, redirect: 'follow' })
       if (!res.ok && res.status !== 206) {

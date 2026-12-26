@@ -391,8 +391,18 @@ export async function runHarness(win: BrowserWindow, ctx: IpcContext): Promise<v
         if (dlItem && ['completed', 'error', 'cancelled'].includes(dlItem.status)) break
       }
       check('downloads.start completes', dlItem?.status === 'completed' && dlItem?.receivedBytes > 1000, JSON.stringify({ status: dlItem?.status, bytes: dlItem?.receivedBytes, error: dlItem?.error }))
-      const songsAfterDl = await js<any[]>(win, `window.auralis.library.list()`)
-      check('downloads auto-import to library', !!dlItem && songsAfterDl.some((s) => s.path === dlItem.destination), `songs=${songsAfterDl.length}`)
+      // The row is marked completed just before the library import runs, so wait for the imported song to appear.
+      let songsAfterDl: any[] = []
+      let autoImported = false
+      for (let i = 0; i < 30; i++) {
+        songsAfterDl = await js<any[]>(win, `window.auralis.library.list()`)
+        if (!!dlItem && songsAfterDl.some((s) => s.path === dlItem!.destination)) {
+          autoImported = true
+          break
+        }
+        await sleep(200)
+      }
+      check('downloads auto-import to library', autoImported, `songs=${songsAfterDl.length}`)
       server.close()
 
       // 10. Cloud sync against the local sync server (only when AURALIS_SMOKE_SERVER is set)
@@ -495,7 +505,7 @@ export async function runHarness(win: BrowserWindow, ctx: IpcContext): Promise<v
       const p5List = p5File ? await js<any[]>(win, 'window.auralis.backup.list()') : []
       check(
         'phase5.backup list validates the backup and shows details',
-        p5List.length === 1 && p5List[0].valid === true && p5List[0].manifest?.appVersion === '1.1.0' && p5List[0].createdAt > 0 && p5List[0].sizeBytes > 100,
+        p5List.length === 1 && p5List[0].valid === true && p5List[0].manifest?.appVersion === app.getVersion() && p5List[0].createdAt > 0 && p5List[0].sizeBytes > 100,
         JSON.stringify({ count: p5List.length, valid: p5List[0]?.valid })
       )
       await js(win, `window.auralis.library.importFiles(${JSON.stringify([p5WavPost])})`)

@@ -14,8 +14,8 @@ Windows 10/11 (x64) builds are attached to the [latest release](https://github.c
 
 | File | What it is |
 | --- | --- |
-| `Auralis-1.1.0-setup.exe` | Installer (choose the folder, creates Desktop and Start Menu shortcuts, adds an uninstaller) |
-| `Auralis-1.1.0-portable.exe` | Portable single-file build — no installation, keeps its data in `%APPDATA%\Auralis` |
+| `Auralis-1.2.0-setup.exe` | Installer for Auralis 1.2.0 (choose the folder, creates Desktop and Start Menu shortcuts, adds an uninstaller) |
+| `Auralis-1.2.0-portable.exe` | Portable single-file build of Auralis 1.2.0 — no installation, keeps its data in `%APPDATA%\Auralis` |
 
 The builds are not code-signed, so Windows SmartScreen can show a warning for a new publisher. Choose **More info → Run anyway** if you trust the source.
 
@@ -39,7 +39,7 @@ Full instructions: [docs/INSTALLATION.md](docs/INSTALLATION.md)
 - **Themes** — four themes (Midnight, Violet Dusk, Deep Ocean, Ember), custom accent colour, reduced-motion support, keyboard shortcuts.
 - **Accessibility** — screen-reader labels on icon buttons, labelled form fields, dialogs that trap and restore keyboard focus, visible focus rings, readable text contrast, polite live regions for notifications and reduced-motion support that follows Windows or the in-app setting.
 
-More detail: [docs/FEATURES.md](docs/FEATURES.md)
+What changed in 1.2.0: [docs/CHANGELOG.md](docs/CHANGELOG.md). More detail: [docs/FEATURES.md](docs/FEATURES.md)
 
 ### Screenshots
 
@@ -99,14 +99,14 @@ npm run build:win      # installer + portable into release/
 npm run dev            # development with hot reload
 ```
 
-`npm run build:win` writes `release/Auralis-1.1.0-setup.exe`, `release/Auralis-1.1.0-portable.exe` and the unpacked app under `release/win-unpacked/`.
+`npm run build:win` writes `release/Auralis-1.2.0-setup.exe`, `release/Auralis-1.2.0-portable.exe` and the unpacked app under `release/win-unpacked/`.
 
 More: [docs/BUILD.md](docs/BUILD.md) · [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
 
 ## Testing
 
 - `npm test` — 187 Vitest unit tests in 20 files covering URL detection, LRC parsing and line re-timing, equaliser helpers, validation, sync merging, the sync server API, listening history helpers, lyrics lookup, update checks, database reliability and the v1 to v2 migration, settings persistence (including the Phase 4 keys and Phase 5 backup settings), library scanning, smart library grouping, sorting, search and filters, playlist folders, bulk edits, duplication and ordering, metadata editing and missing-field detection, duplicate detection, crossfade timing and curves, queue/shuffle/repeat rules, keyboard shortcut parsing, matching and sanitising, remaining time, visualiser styles and output device helpers, a read-only check of a real 1.1.0 database copy, and backup creation, manifest and integrity validation, merge and replace round trips, duplicate handling, missing files, optional music files (including checksum checks before listing, preview and restore), corrupted archives, unsupported versions, recovery backups, recovery verification failure, failed-restore rollback and file cleanup, playlist tombstone revival, local profile preservation, deletion, legacy database/settings compatibility and protected restore-path blocking. Playlist tests also cover the single batched playlist-with-songs query.
-- `npm run smoke` — drives the built Electron app with real WAV files and a private sync server: import, tags, playlists, playback (play, seek, pause, volume, next, crossfade hand-over, rapid skipping, missing file), history, lyrics, settings, queue actions (play next, reorder, remove, clear, save as playlist, restore), shuffle/repeat, account lifecycle (register, login, logout, password change, sessions, recovery reset), Spotify public resolve, a real HTTP download, protected-link rejection and cloud sync. Phase 4 checks cover new settings, shortcut sanitising, the real mute shortcut, typing guards, output device fallback, lyric re-timing and reload. Phase 5 checks cover backup creation and validation, merge and replace previews and restores, recovery backups, corrupted-backup rejection, the optional music-file backup and deletion. Phase 6 checks cover play, pause and keyboard resume, previous/next/seek, volume and mute, visualiser and equaliser toggles, missing-file handling, reduced motion, toast live regions, dialog focus trapping and restore, and an accessible-name sweep of visible buttons and form fields across ten pages. Result on this release: **91 passed, 0 failed** in two runs in a row.
+- `npm run smoke` — drives the built Electron app with real WAV files and a private sync server: import, tags, playlists, playback (play, seek, pause, volume, next, crossfade hand-over, rapid skipping, missing file), history, lyrics, settings, queue actions (play next, reorder, remove, clear, save as playlist, restore), shuffle/repeat, account lifecycle (register, login, logout, password change, sessions, recovery reset), Spotify public resolve, a real HTTP download, protected-link rejection and cloud sync. Phase 4 checks cover new settings, shortcut sanitising, the real mute shortcut, typing guards, output device fallback, lyric re-timing and reload. Phase 5 checks cover backup creation and validation, merge and replace previews and restores, recovery backups, corrupted-backup rejection, the optional music-file backup and deletion. Phase 6 checks cover play, pause and keyboard resume, previous/next/seek, volume and mute, visualiser and equaliser toggles, missing-file handling, reduced motion, toast live regions, dialog focus trapping and restore, and an accessible-name sweep of visible buttons and form fields across ten pages. Result on this release: **91 passed, 0 failed** in two runs in a row, and in two runs of the packaged 1.2.0 app.
 - `npm run typecheck`, `npm run lint`.
 
 Details: [docs/TESTING.md](docs/TESTING.md)

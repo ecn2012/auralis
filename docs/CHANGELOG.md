@@ -1,8 +1,10 @@
 # Changelog
 
-All notable changes to Auralis are recorded here. The public application version is **1.1.0**. The 1.2.0 work is in development on the `dev/auralis-1.2.0` branch and has not been released, tagged or published.
+All notable changes to Auralis are recorded here. The current public version is **1.2.0**.
 
-## [1.2.0] — Unreleased (development branch `dev/auralis-1.2.0`)
+## [1.2.0] — 2026-12-26
+
+Auralis 1.2.0 adds crossfade, saved queues, playlist folders, library tools, player experience settings, backup and restore, and a wide accessibility and reliability pass. Windows builds: `Auralis-1.2.0-setup.exe` (installer) and `Auralis-1.2.0-portable.exe` (portable). Updates from 1.1.0 keep your library, playlists and account in `%APPDATA%\Auralis`; the database migrates to schema v2 after a backup, and 1.1.0 backups can be restored.
 
 ### Phase 6 — Final polish, performance, accessibility and release readiness
 
@@ -64,11 +66,17 @@ All notable changes to Auralis are recorded here. The public application version
 
 - Hardened playback, library scanning, database migration and settings validation; read-only checks against a 1.1.0 database.
 
-## [1.1.0] — Public release
+### Release preparation
+
+- Version bumped to 1.2.0 in `package.json` and `package-lock.json`. The lyrics lookup and download User-Agents now use the running app version (`Auralis/<version>`), the Settings version fallback says 1.2.0, and the backup manifest smoke check compares against the running app version.
+- The smoke harness now waits for two asynchronous results instead of fixed timing: the first track advancing after play, and the downloaded file appearing in the library after auto-import.
+- Windows installer `Auralis-1.2.0-setup.exe` (about 140 MB) and portable `Auralis-1.2.0-portable.exe` (about 120 MB) carry version 1.2.0 metadata. The packaged 1.2.0 app passed all 91 smoke checks in two runs.
+
+## [1.1.0] — 2026-12-23
 
 - Brand platform icons, automatic LRCLIB lyrics lookup, GitHub Releases update checker, listening history fixes and smoother UI transitions.
 - Windows installer and portable builds for the public release.
 
-## [1.0.0] — Initial release
+## [1.0.0] — 2026-12-22
 
 - Local-first Windows desktop music player: library import and tagging, playlists, favourites, listening history, 10-band equaliser, visualiser, lyrics, downloads, platforms, local accounts, optional cloud sync, themes and keyboard shortcuts.
