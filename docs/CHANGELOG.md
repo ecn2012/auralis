@@ -70,6 +70,7 @@ Auralis 1.2.0 adds crossfade, saved queues, playlist folders, library tools, pla
 
 - Version bumped to 1.2.0 in `package.json` and `package-lock.json`. The lyrics lookup and download User-Agents now use the running app version (`Auralis/<version>`), the Settings version fallback says 1.2.0, and the backup manifest smoke check compares against the running app version.
 - The smoke harness now waits for two asynchronous results instead of fixed timing: the first track advancing after play, and the downloaded file appearing in the library after auto-import.
+- The Release workflow now runs typecheck, unit tests and the bundle build as separate steps, so a failed check stops packaging and publishing.
 - Windows installer `Auralis-1.2.0-setup.exe` (about 140 MB) and portable `Auralis-1.2.0-portable.exe` (about 120 MB) carry version 1.2.0 metadata. The packaged 1.2.0 app passed all 91 smoke checks in two runs.
 
 ## [1.1.0] — 2026-12-23

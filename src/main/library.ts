@@ -1,10 +1,24 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync, writeFileSync, watch, type FSWatcher, type Stats } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync, watch, type FSWatcher, type Stats } from 'node:fs'
 import { basename, extname, join, resolve, sep } from 'node:path'
 import { parseFile } from 'music-metadata'
+import * as mm from 'music-metadata'
 import type { Db, Param } from './db'
 import { isAudioFile } from '../shared/url-detect'
-import type { ExternalTrack, ImportResult, Playlist, PlaylistWithSongs, Song, SongPatch } from '../shared/types'
+import type {
+  DuplicateGroup,
+  ExternalTrack,
+  FileTagWriteResult,
+  ImportResult,
+  MissingField,
+  MissingMetadataRow,
+  Playlist,
+  PlaylistFolder,
+  PlaylistSortKey,
+  PlaylistWithSongs,
+  Song,
+  SongPatch
+} from '../shared/types'
 
 export interface SongRow {
   id: number
@@ -89,6 +103,8 @@ export interface PlaylistRow {
   external_url: string | null
   sync_id: string | null
   deleted: number
+  folder_id?: number | null
+  sort_order?: number
 }
 
 export function rowToPlaylist(r: PlaylistRow): Playlist {
@@ -102,7 +118,59 @@ export function rowToPlaylist(r: PlaylistRow): Playlist {
     updatedAt: r.updated_at,
     source: r.source === 'platform' ? 'platform' : 'local',
     platform: r.platform,
-    externalUrl: r.external_url
+    externalUrl: r.external_url,
+    folderId: r.folder_id ?? null,
+    sortOrder: r.sort_order ?? 0,
+    trackCount: 0
+  }
+}
+
+/** Pure rule: which fields a song is missing (used by the UI and by tests). */
+export function missingFieldsFor(song: Song): MissingField[] {
+  const out: MissingField[] = []
+  const blank = (v: string | null | undefined): boolean => !v || !v.trim()
+  if (blank(song.title) || song.title.trim().toLowerCase() === 'unknown title') out.push('title')
+  if (blank(song.artist) || song.artist.trim().toLowerCase() === 'unknown artist') out.push('artist')
+  if (blank(song.album) || song.album.trim().toLowerCase() === 'unknown album') out.push('album')
+  if (blank(song.albumArtist)) out.push('albumArtist')
+  if (blank(song.genre)) out.push('genre')
+  if (!song.year) out.push('year')
+  if (!song.trackNo) out.push('trackNo')
+  if (!song.coverPath && !song.coverUrl) out.push('artwork')
+  return out
+}
+
+/** Pure rule: group local songs that look like duplicates. Never deletes files. */
+export function groupDuplicateCandidates(songs: Song[]): DuplicateGroup[] {
+  const byKey = new Map<string, Song[]>()
+  for (const s of songs) {
+    if (s.source !== 'local' || !s.path) continue
+    const key = `size-title:${s.size}:${(s.title || '').trim().toLowerCase()}:${(s.artist || '').trim().toLowerCase()}`
+    const list = byKey.get(key) || []
+    list.push(s)
+    byKey.set(key, list)
+  }
+  const out: DuplicateGroup[] = []
+  for (const [key, list] of byKey) {
+    if (list.length > 1) out.push({ key, reason: 'size-title', songs: list })
+  }
+  return out
+}
+
+/** Pure rule: stable sort of a playlist list by the chosen key. */
+export function sortPlaylistList(list: Playlist[], key: PlaylistSortKey): Playlist[] {
+  const copy = [...list]
+  switch (key) {
+    case 'name':
+      return copy.sort((a, b) => a.name.localeCompare(b.name))
+    case 'created':
+      return copy.sort((a, b) => b.createdAt - a.createdAt)
+    case 'updated':
+      return copy.sort((a, b) => b.updatedAt - a.updatedAt)
+    case 'tracks':
+      return copy.sort((a, b) => b.trackCount - a.trackCount)
+    default:
+      return copy
   }
 }
 
@@ -524,8 +592,10 @@ export class LibraryManager {
 
   async importImageFile(filePath: string): Promise<{ buffer: Uint8Array; mime: string }> {
     const { readFile } = await import('node:fs/promises')
-    const buf = await readFile(filePath)
     const ext = extname(filePath).slice(1).toLowerCase()
+    if (!['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'].includes(ext)) throw new Error('Unsupported image file type.')
+    if (statSync(filePath).size > 25 * 1024 * 1024) throw new Error('Image file is larger than 25 MB.')
+    const buf = await readFile(filePath)
     const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : ext === 'gif' ? 'image/gif' : 'image/jpeg'
     return { buffer: new Uint8Array(buf), mime }
   }
@@ -547,7 +617,35 @@ export class LibraryManager {
   // ---------------- Playlists ----------------
 
   listPlaylists(): Playlist[] {
-    return this.db.all<PlaylistRow>('SELECT * FROM playlists WHERE deleted = 0 ORDER BY updated_at DESC').map(rowToPlaylist)
+    const rows = this.db.all<PlaylistRow>('SELECT * FROM playlists WHERE deleted = 0 ORDER BY sort_order ASC, updated_at DESC')
+    const counts = this.db.all<{ playlist_id: number; n: number }>('SELECT playlist_id, COUNT(*) AS n FROM playlist_songs GROUP BY playlist_id')
+    const countMap = new Map(counts.map((c) => [c.playlist_id, c.n]))
+    return rows.map((r) => ({ ...rowToPlaylist(r), trackCount: countMap.get(r.id) ?? 0 }))
+  }
+
+  /** Every playlist with its songs in one batched query, instead of one query per playlist. */
+  listPlaylistsWithSongs(): PlaylistWithSongs[] {
+    const playlists = this.listPlaylists()
+    const rows = this.db.all<SongRow & { playlist_id: number }>(
+      'SELECT ps.playlist_id, s.* FROM playlist_songs ps JOIN songs s ON s.id = ps.song_id ORDER BY ps.playlist_id ASC, ps.position ASC'
+    )
+    const byPlaylist = new Map<number, Song[]>()
+    for (const row of rows) {
+      const song = rowToSong(row)
+      const list = byPlaylist.get(row.playlist_id)
+      if (list) list.push(song)
+      else byPlaylist.set(row.playlist_id, [song])
+    }
+    return playlists.map((p) => {
+      const songs = byPlaylist.get(p.id) ?? []
+      return { ...p, songs, trackCount: songs.length }
+    })
+  }
+
+  /** Playlists sorted by key inside each folder; manual order keeps the saved sort_order. */
+  listPlaylistsSorted(folderId: number | null, key: PlaylistSortKey): Playlist[] {
+    const all = this.listPlaylists().filter((p) => (p.folderId ?? null) === folderId)
+    return sortPlaylistList(all, key)
   }
 
   getPlaylist(id: number): PlaylistWithSongs | null {
@@ -559,7 +657,7 @@ export class LibraryManager {
         [id]
       )
       .map(rowToSong)
-    return { ...rowToPlaylist(row), songs }
+    return { ...rowToPlaylist(row), songs, trackCount: songs.length }
   }
 
   private syncIdFor(id: number): string {
@@ -606,13 +704,16 @@ export class LibraryManager {
   duplicatePlaylist(id: number): PlaylistWithSongs | null {
     const src = this.getPlaylist(id)
     if (!src) return null
-    return this.createPlaylist(`${src.name} (Copy)`, src.songs.map((s) => s.id), {
+    const copy = this.createPlaylist(`${src.name} (Copy)`, src.songs.map((s) => s.id), {
       description: src.description,
       coverUrl: src.coverUrl,
       source: src.source,
       platform: src.platform,
       externalUrl: src.externalUrl
     })
+    if (src.folderId !== null) this.db.run('UPDATE playlists SET folder_id = ? WHERE id = ?', [src.folderId, copy.id])
+    if (src.coverPath) this.db.run('UPDATE playlists SET cover_path = ? WHERE id = ?', [src.coverPath, copy.id])
+    return this.getPlaylist(copy.id)
   }
 
   setPlaylistCover(id: number, coverPath: string): void {
@@ -662,19 +763,199 @@ export class LibraryManager {
 
   reorderPlaylist(id: number, songIds: number[]): void {
     this.db.transaction(() => {
-      this.db.run('DELETE FROM playlist_songs WHERE playlist_id = ?', [id])
-      const now = Date.now()
+      // Keep the original added_at values and drop nothing that is already in the playlist.
+      const existing = this.db.all<{ song_id: number; added_at: number }>('SELECT song_id, added_at FROM playlist_songs WHERE playlist_id = ? ORDER BY position ASC', [id])
+      const addedAt = new Map(existing.map((r) => [r.song_id, r.added_at]))
+      const ordered: number[] = []
       const seen = new Set<number>()
-      songIds.forEach((songId, pos) => {
-        if (seen.has(songId)) return
-        const exists = this.db.get('SELECT 1 AS x FROM songs WHERE id = ?', [songId])
-        if (!exists) return
+      for (const songId of songIds) {
+        if (seen.has(songId) || !addedAt.has(songId)) continue
         seen.add(songId)
-        this.db.run('INSERT OR IGNORE INTO playlist_songs (playlist_id, song_id, position, added_at) VALUES (?,?,?,?)', [id, songId, pos, now])
+        ordered.push(songId)
+      }
+      for (const r of existing) if (!seen.has(r.song_id)) ordered.push(r.song_id)
+      const now = Date.now()
+      this.db.run('DELETE FROM playlist_songs WHERE playlist_id = ?', [id])
+      ordered.forEach((songId, pos) => {
+        this.db.run('INSERT INTO playlist_songs (playlist_id, song_id, position, added_at) VALUES (?,?,?,?)', [id, songId, pos, addedAt.get(songId) ?? now])
       })
       this.db.run('UPDATE playlists SET updated_at = ? WHERE id = ?', [now, id])
     })
     this.onChanged()
+  }
+
+  removeSongsFromPlaylist(id: number, songIds: number[]): number {
+    const set = new Set(songIds)
+    let removed = 0
+    this.db.transaction(() => {
+      const existing = this.db.all<{ song_id: number; added_at: number }>('SELECT song_id, added_at FROM playlist_songs WHERE playlist_id = ? ORDER BY position ASC', [id])
+      const kept = existing.filter((r) => !set.has(r.song_id))
+      removed = existing.length - kept.length
+      if (removed > 0) {
+        const now = Date.now()
+        this.db.run('DELETE FROM playlist_songs WHERE playlist_id = ?', [id])
+        kept.forEach((r, pos) => this.db.run('INSERT INTO playlist_songs (playlist_id, song_id, position, added_at) VALUES (?,?,?,?)', [id, r.song_id, pos, r.added_at]))
+        this.db.run('UPDATE playlists SET updated_at = ? WHERE id = ?', [now, id])
+      }
+    })
+    this.onChanged()
+    return removed
+  }
+
+  // ---------------- Playlist folders ----------------
+
+  listPlaylistFolders(): PlaylistFolder[] {
+    return this.db
+      .all<{ id: number; name: string; position: number; created_at: number; updated_at: number }>('SELECT * FROM playlist_folders ORDER BY position ASC, name COLLATE NOCASE ASC')
+      .map((r) => ({ id: r.id, name: r.name, position: r.position, createdAt: r.created_at, updatedAt: r.updated_at }))
+  }
+
+  createPlaylistFolder(name: string): PlaylistFolder {
+    const now = Date.now()
+    const maxRow = this.db.get<{ m: number | null }>('SELECT MAX(position) AS m FROM playlist_folders')
+    const { lastId } = this.db.run('INSERT INTO playlist_folders (name, position, created_at, updated_at) VALUES (?,?,?,?)', [name.trim() || 'New Folder', (maxRow?.m ?? -1) + 1, now, now])
+    this.onChanged()
+    return this.listPlaylistFolders().find((f) => f.id === lastId)!
+  }
+
+  renamePlaylistFolder(id: number, name: string): void {
+    this.db.run('UPDATE playlist_folders SET name = ?, updated_at = ? WHERE id = ?', [name.trim() || 'Untitled Folder', Date.now(), id])
+    this.onChanged()
+  }
+
+  /** Deletes a folder only. Playlists inside are moved back to the top level (never deleted). */
+  deletePlaylistFolder(id: number): void {
+    this.db.transaction(() => {
+      this.db.run('UPDATE playlists SET folder_id = NULL WHERE folder_id = ?', [id])
+      this.db.run('DELETE FROM playlist_folders WHERE id = ?', [id])
+    })
+    this.onChanged()
+  }
+
+  movePlaylistToFolder(playlistId: number, folderId: number | null): void {
+    if (folderId !== null) {
+      const folder = this.db.get('SELECT 1 FROM playlist_folders WHERE id = ?', [folderId])
+      if (!folder) return
+    }
+    this.db.run('UPDATE playlists SET folder_id = ?, updated_at = ? WHERE id = ?', [folderId, Date.now(), playlistId])
+    this.onChanged()
+  }
+
+  /** Saves a manual playlist order (ids from top to bottom) and keeps folder grouping. */
+  setPlaylistSortOrder(orderedIds: number[]): void {
+    this.db.transaction(() => {
+      orderedIds.forEach((id, pos) => this.db.run('UPDATE playlists SET sort_order = ? WHERE id = ?', [pos, id]))
+    })
+    this.onChanged()
+  }
+
+  /** Sorts playlists inside one folder (null = top level) by the chosen key and stores that order. */
+  sortPlaylists(folderId: number | null, key: PlaylistSortKey): void {
+    const all = this.listPlaylists()
+    const folderItems = all.filter((p) => (p.folderId ?? null) === folderId)
+    const sorted = sortPlaylistList(folderItems, key)
+    const orderedIds = sorted.map((p) => p.id)
+    const others = this.db.all<{ id: number; folder_id: number | null }>('SELECT id, folder_id FROM playlists WHERE deleted = 0').filter((p) => (p.folder_id ?? null) !== folderId)
+    this.setPlaylistSortOrder([...orderedIds, ...others.map((o) => o.id)])
+  }
+
+  // ---------------- Duplicates and missing metadata ----------------
+
+  /** Read-only duplicate report. Never deletes or hides files. */
+  findDuplicateSongs(): DuplicateGroup[] {
+    const songs = this.listSongs()
+    const out: DuplicateGroup[] = []
+    const seenPaths = new Set<string>()
+    for (const g of groupDuplicateCandidates(songs)) {
+      out.push(g)
+      for (const s of g.songs) seenPaths.add(s.path.toLowerCase())
+    }
+    // Exact hash pass: local files that share the same byte size (cheap, only same-size groups).
+    const bySize = new Map<number, Song[]>()
+    for (const s of songs) {
+      if (s.source !== 'local' || !s.path || s.missing || seenPaths.has(s.path.toLowerCase())) continue
+      const list = bySize.get(s.size) || []
+      list.push(s)
+      bySize.set(s.size, list)
+    }
+    for (const list of bySize.values()) {
+      if (list.length < 2) continue
+      const byHash = new Map<string, Song[]>()
+      for (const s of list) {
+        let hash = ''
+        try {
+          if (!existsSync(s.path)) continue
+          hash = createHash('sha256').update(readFileSync(s.path)).digest('hex')
+        } catch {
+          continue
+        }
+        const arr = byHash.get(hash) || []
+        arr.push(s)
+        byHash.set(hash, arr)
+      }
+      for (const [hash, group] of byHash) {
+        if (group.length < 2) continue
+        out.push({ key: `hash:${hash}`, reason: 'hash', songs: group })
+      }
+    }
+    return out
+  }
+
+  findMissingMetadata(): MissingMetadataRow[] {
+    const rows: MissingMetadataRow[] = []
+    for (const song of this.listSongs()) {
+      if (song.missing) continue
+      const missing = missingFieldsFor(song)
+      if (missing.length) rows.push({ song, missing })
+    }
+    return rows
+  }
+
+  /** One-shot migration helper: assigns sort_order to legacy rows so manual order is stable. */
+  normalizePlaylistOrder(): void {
+    const rows = this.db.all<{ id: number }>('SELECT id FROM playlists WHERE deleted = 0 ORDER BY sort_order ASC, updated_at DESC')
+    const allZero = this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM playlists WHERE deleted = 0 AND sort_order <> 0')?.n ?? 0
+    if (allZero > 0) return
+    this.db.transaction(() => {
+      rows.forEach((r, i) => this.db.run('UPDATE playlists SET sort_order = ? WHERE id = ?', [i, r.id]))
+    })
+  }
+
+  // ---------------- Metadata writing (only with explicit user approval) ----------------
+
+  async writeMetadataToFile(songId: number, patch: SongPatch): Promise<FileTagWriteResult> {
+    const song = this.getSong(songId)
+    if (!song) return { ok: false, error: 'Song not found.' }
+    if (song.source !== 'local' || !song.path || !existsSync(song.path)) return { ok: false, error: 'Only local audio files can be updated on disk.' }
+    try {
+      const tag: Record<string, unknown> = {}
+      if (patch.title !== undefined) tag.title = patch.title || null
+      if (patch.artist !== undefined) tag.artist = patch.artist || null
+      if (patch.album !== undefined) tag.album = patch.album || null
+      if (patch.albumArtist !== undefined) tag.albumArtist = patch.albumArtist || null
+      if (patch.genre !== undefined) tag.genres = patch.genre ? [patch.genre] : null
+      if (patch.year !== undefined) tag.date = patch.year ? String(patch.year) : null
+      if (patch.trackNo !== undefined) tag.track = patch.trackNo ? { no: patch.trackNo } : null
+      if (patch.discNo !== undefined) tag.disk = patch.discNo ? { no: patch.discNo } : null
+      if (patch.coverPath !== undefined) {
+        if (patch.coverPath && existsSync(patch.coverPath)) {
+          const data = readFileSync(patch.coverPath)
+          const ext = extname(patch.coverPath).slice(1).toLowerCase()
+          const format = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg'
+          tag.picture = [{ format, data: new Uint8Array(data), type: 'Cover (front)', description: '' }]
+        } else if (patch.coverPath === null) {
+          tag.picture = null
+        }
+      }
+      const writer = (mm as unknown as { updateFile?: (file: string, patch: Record<string, unknown>, options?: Record<string, unknown>) => Promise<unknown> }).updateFile
+      if (!writer) return { ok: false, error: 'This version of the tag library cannot write tags.' }
+      await writer(song.path, tag, { backup: true, atomic: true })
+      const backupPath = `${song.path}.bak`
+      const updated = this.updateSong(songId, patch)
+      return { ok: true, song: updated, backupPath: existsSync(backupPath) ? backupPath : undefined }
+    } catch (err) {
+      return { ok: false, error: (err as Error).message || 'Could not write tags to the file.' }
+    }
   }
 
   // ---------------- Watchers ----------------
