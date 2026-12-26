@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { openDbDetailed, type Db } from '../src/main/db'
+import { openDbDetailed, SCHEMA_VERSION, type Db } from '../src/main/db'
 import { loadSettings } from '../src/main/settings'
 import { HistoryManager } from '../src/main/history'
 import { LibraryManager } from '../src/main/library'
@@ -94,7 +94,7 @@ describe('phase 1 reliability checks', () => {
     expect(settings.eqBands.length).toBe(10)
     const history = new HistoryManager(opened.db)
     expect(Array.isArray(history.list())).toBe(true)
-    expect(opened.db.get<{ user_version: number }>('PRAGMA user_version')?.user_version).toBe(1)
+    expect(opened.db.get<{ user_version: number }>('PRAGMA user_version')?.user_version).toBe(SCHEMA_VERSION)
     opened.db.close()
     // the compatibility check works on a copy only; newer files were not created in the source
     expect(readdirSync(work).includes('auralis.db')).toBe(true)

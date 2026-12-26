@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { PlaylistWithSongs, Song } from '@shared/types'
+import type { PlaylistFolder, PlaylistWithSongs, Song } from '@shared/types'
 
 export interface Toast {
   id: number
@@ -15,8 +15,9 @@ export interface ContextMenuState {
 }
 
 export interface PlaylistFormState {
-  mode: 'create' | 'rename'
+  mode: 'create' | 'rename' | 'folder'
   playlist?: PlaylistWithSongs
+  folder?: PlaylistFolder
   songIds?: number[]
 }
 

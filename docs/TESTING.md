@@ -15,7 +15,7 @@ npm run lint        # ESLint flat config
 npm test
 ```
 
-`tests/` contains 108 tests in 14 files:
+`tests/` contains 124 tests in 17 files:
 
 | File | Covers |
 | --- | --- |
@@ -66,7 +66,7 @@ npm run smoke
 
 A typical run takes about 15 seconds. Set `AURALIS_KEEP_SMOKE=1` to keep the temporary folder for inspection.
 
-The packaged build was checked the same way before release: `release/win-unpacked/Auralis.exe` was launched with `AURALIS_SMOKE`, a fresh `AURALIS_USER_DATA` folder and the bundled sync server, and reported **38 passed, 0 failed**. The Phase 2 development build reports **56 passed, 0 failed** (the same 38 checks plus 18 checks for crossfade, missing files, queue actions, shuffle/repeat and saved queues).
+The packaged build was checked the same way before release: `release/win-unpacked/Auralis.exe` was launched with `AURALIS_SMOKE`, a fresh `AURALIS_USER_DATA` folder and the bundled sync server, and reported **38 passed, 0 failed**. The Phase 2 development build reported **56 passed, 0 failed** (the same 38 checks plus 18 checks for crossfade, missing files, queue actions, shuffle/repeat and saved queues). The Phase 3 development build reports **64 passed, 0 failed** (the same 56 checks plus 8 checks for playlist folders, bulk remove, duplicate detection, missing-metadata detection and play counts).
 
 ### Screenshot capture
 

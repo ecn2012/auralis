@@ -6,17 +6,20 @@ import { PageHeader } from '../components/Page'
 import { SongsView } from './SongsView'
 import { AlbumCard, ArtistCard, PlaylistCard } from '../components/Cards'
 import { EmptyState } from '../components/EmptyState'
-import { groupAlbums, groupArtists, recentlyPlayed } from '../lib/selectors'
+import { groupAlbums, groupArtists, recentlyAdded, recentlyPlayed, sortSongs } from '../lib/selectors'
+import { LibraryTools } from '../components/LibraryTools'
 import { cn, formatLongDuration, pluralize } from '../lib/utils'
 
-type Tab = 'songs' | 'albums' | 'artists' | 'playlists' | 'recent'
+type Tab = 'songs' | 'albums' | 'artists' | 'playlists' | 'added' | 'recent' | 'most'
 
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'songs', label: 'All Songs' },
   { id: 'albums', label: 'Albums' },
   { id: 'artists', label: 'Artists' },
   { id: 'playlists', label: 'Playlists' },
-  { id: 'recent', label: 'Recently Played' }
+  { id: 'added', label: 'Recently Added' },
+  { id: 'recent', label: 'Recently Played' },
+  { id: 'most', label: 'Most Played' }
 ]
 
 export function LibraryPage(): React.JSX.Element {
@@ -30,6 +33,8 @@ export function LibraryPage(): React.JSX.Element {
   const albums = useMemo(() => groupAlbums(scoped), [scoped])
   const artists = useMemo(() => groupArtists(scoped), [scoped])
   const recents = useMemo(() => recentlyPlayed(scoped, 60), [scoped])
+  const added = useMemo(() => recentlyAdded(scoped, 100), [scoped])
+  const mostPlayed = useMemo(() => sortSongs(scoped.filter((s) => s.playCount > 0), 'played'), [scoped])
   const totalSeconds = useMemo(() => scoped.reduce((acc, s) => acc + (s.duration || 0), 0), [scoped])
 
   return (
@@ -40,6 +45,7 @@ export function LibraryPage(): React.JSX.Element {
         subtitle={`${pluralize(songs.length, 'track')} · ${pluralize(albums.length, 'album')} · ${pluralize(artists.length, 'artist')} · ${formatLongDuration(totalSeconds)}`}
         actions={
           <>
+            <LibraryTools />
             <button className="btn-ghost" onClick={() => useUI.getState().openPlaylistForm({ mode: 'create' })}>
               <Plus className="h-4 w-4" /> New playlist
             </button>
@@ -136,6 +142,22 @@ export function LibraryPage(): React.JSX.Element {
           <div className="glass"><EmptyState icon={Disc3} title="Nothing played yet" description="Songs you listen to appear here, newest first." /></div>
         ) : (
           <SongsView songs={recents} defaultSort="played" emptyTitle="Nothing played yet" />
+        )
+      )}
+
+      {tab === 'added' && (
+        added.length === 0 ? (
+          <div className="glass"><EmptyState icon={Disc3} title="No songs added yet" description="New imports appear here, newest first." /></div>
+        ) : (
+          <SongsView songs={added} defaultSort="added" emptyTitle="No songs added yet" />
+        )
+      )}
+
+      {tab === 'most' && (
+        mostPlayed.length === 0 ? (
+          <div className="glass"><EmptyState icon={Disc3} title="No play counts yet" description="Play a song for at least half its length and it appears here, most played first." /></div>
+        ) : (
+          <SongsView songs={mostPlayed} defaultSort="played" emptyTitle="No play counts yet" />
         )
       )}
     </div>

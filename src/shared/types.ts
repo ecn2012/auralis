@@ -43,6 +43,7 @@ export type SongPatch = Partial<
   >
 > & { coverUrl?: string | null }
 
+
 export interface Playlist {
   id: number
   name: string
@@ -54,6 +55,39 @@ export interface Playlist {
   source: SongSource
   platform: string | null
   externalUrl: string | null
+  folderId: number | null
+  sortOrder: number
+  trackCount: number
+}
+
+export interface PlaylistFolder {
+  id: number
+  name: string
+  position: number
+  createdAt: number
+  updatedAt: number
+}
+
+export type PlaylistSortKey = 'manual' | 'name' | 'created' | 'updated' | 'tracks'
+
+export interface DuplicateGroup {
+  key: string
+  reason: 'hash' | 'size-title'
+  songs: Song[]
+}
+
+export type MissingField = 'title' | 'artist' | 'album' | 'albumArtist' | 'genre' | 'year' | 'trackNo' | 'artwork'
+
+export interface MissingMetadataRow {
+  song: Song
+  missing: MissingField[]
+}
+
+export interface FileTagWriteResult {
+  ok: boolean
+  error?: string
+  song?: Song | null
+  backupPath?: string
 }
 
 export interface PlaylistWithSongs extends Playlist {

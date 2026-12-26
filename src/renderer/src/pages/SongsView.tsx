@@ -46,11 +46,12 @@ export function SongsView({
   sourceLabel
 }: SongsViewProps): React.JSX.Element {
   const [query, setQuery] = useState('')
-  const [sort, setSort] = useState<SortKey>(defaultSort === 'played' ? 'played' : defaultSort)
+  const [sortState, setSortState] = useState<SortKey>(defaultSort === 'played' ? 'played' : defaultSort)
   const [genre, setGenre] = useState('all')
+  const [artist, setArtist] = useState('all')
+  const [album, setAlbum] = useState('all')
   const [length, setLength] = useState<'any' | 'short' | 'long'>('any')
   const [favOnly, setFavOnly] = useState(false)
-  const activeSort = defaultSort === 'played' && query === '' && genre === 'all' && length === 'any' && !favOnly ? 'played' : sort
 
   const genres = useMemo(() => {
     const set = new Set<string>()
@@ -58,17 +59,41 @@ export function SongsView({
     return [...set].sort((a, b) => a.localeCompare(b))
   }, [songs])
 
+  const artists = useMemo(() => {
+    const set = new Set<string>()
+    for (const s of songs) if (s.artist) set.add(s.artist)
+    return [...set].sort((a, b) => a.localeCompare(b))
+  }, [songs])
+
+  const albums = useMemo(() => {
+    const set = new Set<string>()
+    for (const s of songs) if (s.album) set.add(s.album)
+    return [...set].sort((a, b) => a.localeCompare(b))
+  }, [songs])
+
+  const hasFilters = query !== '' || genre !== 'all' || artist !== 'all' || album !== 'all' || length !== 'any' || favOnly
+  const activeSort = hasFilters ? sortState : defaultSort === 'played' ? 'played' : sortState
+
   const filtered = useMemo(() => {
     let list = searchSongs(songs, query)
     if (genre !== 'all') list = list.filter((s) => s.genre === genre)
+    if (artist !== 'all') list = list.filter((s) => s.artist === artist)
+    if (album !== 'all') list = list.filter((s) => s.album === album)
     if (favOnly) list = list.filter((s) => s.favorite)
     if (length === 'short') list = list.filter((s) => (s.duration || 0) < 180)
     if (length === 'long') list = list.filter((s) => (s.duration || 0) >= 300)
     return sortSongs(list, activeSort)
-  }, [songs, query, genre, favOnly, length, activeSort])
+  }, [songs, query, genre, artist, album, favOnly, length, activeSort])
 
   const totalDuration = useMemo(() => filtered.reduce((acc, s) => acc + (s.duration || 0), 0), [filtered])
-  const hasFilters = query !== '' || genre !== 'all' || length !== 'any' || favOnly
+  const clearFilters = (): void => {
+    setQuery('')
+    setGenre('all')
+    setArtist('all')
+    setAlbum('all')
+    setLength('any')
+    setFavOnly(false)
+  }
 
   return (
     <div>
@@ -88,7 +113,7 @@ export function SongsView({
             <select
               className="bg-transparent py-2.5 text-sm text-white/75 outline-none"
               value={activeSort}
-              onChange={(e) => setSort(e.target.value as SortKey)}
+              onChange={(e) => setSortState(e.target.value as SortKey)}
               aria-label="Sort songs"
             >
               {(Object.keys(SORT_LABELS) as SortKey[]).map((k) => (
@@ -98,6 +123,26 @@ export function SongsView({
               ))}
             </select>
           </div>
+          {artists.length > 0 && (
+            <select className="input !w-40" value={artist} onChange={(e) => setArtist(e.target.value)} aria-label="Filter by artist">
+              <option value="all" className="bg-[#140f2c]">All artists</option>
+              {artists.map((a) => (
+                <option key={a} value={a} className="bg-[#140f2c]">
+                  {a}
+                </option>
+              ))}
+            </select>
+          )}
+          {albums.length > 0 && (
+            <select className="input !w-40" value={album} onChange={(e) => setAlbum(e.target.value)} aria-label="Filter by album">
+              <option value="all" className="bg-[#140f2c]">All albums</option>
+              {albums.map((a) => (
+                <option key={a} value={a} className="bg-[#140f2c]">
+                  {a}
+                </option>
+              ))}
+            </select>
+          )}
           {genres.length > 0 && (
             <select className="input !w-40" value={genre} onChange={(e) => setGenre(e.target.value)} aria-label="Filter by genre">
               <option value="all" className="bg-[#140f2c]">All genres</option>
@@ -137,7 +182,7 @@ export function SongsView({
             icon={emptyIcon}
             title={hasFilters ? 'No songs match these filters' : emptyTitle}
             description={hasFilters ? 'Clear the search or filters to see more of your music.' : emptyDescription}
-            action={hasFilters ? { label: 'Clear filters', onClick: () => { setQuery(''); setGenre('all'); setLength('any'); setFavOnly(false) } } : emptyAction}
+            action={hasFilters ? { label: 'Clear filters', onClick: clearFilters } : emptyAction}
             compact={hasFilters}
           />
         </div>
@@ -150,10 +195,11 @@ export function SongsView({
             <span className="pr-[136px] text-right">{pluralize(filtered.length, 'song')} · {Math.round(totalDuration / 60)} min</span>
           </div>
           <div className="max-h-[calc(100vh-330px)] min-h-[200px] space-y-0.5 overflow-y-auto pr-0.5">
-            {filtered.map((song, i) => (
+            {filtered.slice(0, 2000).map((song, i) => (
               <SongRow key={song.id} song={song} index={i} queue={filtered} showAlbum={showAlbum} showArtwork={showArtwork} showIndex={showIndex} playlistId={playlistId} />
             ))}
           </div>
+          {filtered.length > 2000 && <p className="px-4 py-2.5 text-[11px] text-white/30">Showing the first 2000 songs. Use search or filters to narrow the list.</p>}
           {sourceLabel && <p className="px-4 py-2.5 text-[11px] text-white/30">{sourceLabel}</p>}
         </div>
       )}

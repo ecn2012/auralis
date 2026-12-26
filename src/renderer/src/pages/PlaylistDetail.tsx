@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Camera, Check, Copy, ExternalLink, ListMusic, Pencil, Play, Plus, Search, Shuffle, Trash2, X } from 'lucide-react'
-import type { Song } from '@shared/types'
+import type { PlaylistFolder, Song } from '@shared/types'
 import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
 import { useUI } from '../store/ui'
@@ -103,6 +103,18 @@ export function PlaylistDetailPage({ id }: { id: number }): React.JSX.Element {
   const playlist = playlists.find((p) => p.id === id) || null
   const navigate = useUI((s) => s.navigate)
   const [addOpen, setAddOpen] = useState(false)
+  const [bulk, setBulk] = useState(false)
+  const [picked, setPicked] = useState<Set<number>>(new Set())
+  const [folders, setFolders] = useState<PlaylistFolder[]>([])
+  useEffect(() => {
+    let alive = true
+    void window.auralis.playlists.folders().then((list) => {
+      if (alive) setFolders(list)
+    })
+    return () => {
+      alive = false
+    }
+  }, [playlist?.folderId])
   const [dragIndex, setDragIndex] = useState<number | null>(null)
   const [overIndex, setOverIndex] = useState<number | null>(null)
   const [coverBusy, setCoverBusy] = useState(false)
@@ -124,6 +136,29 @@ export function PlaylistDetailPage({ id }: { id: number }): React.JSX.Element {
   const play = (shuffle = false): void => {
     if (!songs.length) return
     usePlayer.getState().playQueue(songs, 0, { shuffle })
+  }
+
+  const moveToFolder = async (value: string): Promise<void> => {
+    const folderId = value === 'none' ? null : Number(value)
+    await window.auralis.playlists.moveToFolder(playlist.id, folderId)
+    useUI.getState().toast(folderId === null ? 'Moved to the top level.' : 'Playlist moved to folder.', 'success')
+  }
+
+  const togglePicked = (id: number): void => {
+    setPicked((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const removePicked = async (): Promise<void> => {
+    if (!picked.size) return
+    setBulk(false)
+    await window.auralis.playlists.removeSongs(playlist.id, [...picked])
+    useUI.getState().toast(`Removed ${pluralize(picked.size, 'song')} from the playlist.`, 'success')
+    setPicked(new Set())
   }
 
   const handleDrop = async (targetIndex: number): Promise<void> => {
@@ -208,6 +243,32 @@ export function PlaylistDetailPage({ id }: { id: number }): React.JSX.Element {
               <button className="btn-ghost !rounded-full !px-4" onClick={() => setAddOpen(true)}>
                 <Plus className="h-4 w-4" /> Add songs
               </button>
+              {songs.length > 0 && (
+                <button
+                  className={cn('btn-ghost !rounded-full !px-4', bulk && '!border-[color:var(--accent)]/50 !bg-[color:var(--accent-soft)] !text-white')}
+                  onClick={() => {
+                    setBulk((v) => !v)
+                    setPicked(new Set())
+                  }}
+                >
+                  <Check className="h-4 w-4" /> {bulk ? 'Done' : 'Select tracks'}
+                </button>
+              )}
+              {folders.length > 0 && (
+                <select
+                  className="input !w-40 !rounded-full !py-2"
+                  value={playlist.folderId === null ? 'none' : String(playlist.folderId)}
+                  onChange={(e) => void moveToFolder(e.target.value)}
+                  aria-label="Move playlist to folder"
+                >
+                  <option value="none" className="bg-[#140f2c]">Top level</option>
+                  {folders.map((f) => (
+                    <option key={f.id} value={String(f.id)} className="bg-[#140f2c]">
+                      {f.name}
+                    </option>
+                  ))}
+                </select>
+              )}
               <button className="icon-btn !h-10 !w-10" onClick={() => useUI.getState().openPlaylistForm({ mode: 'rename', playlist })} title="Rename playlist">
                 <Pencil className="h-4 w-4" />
               </button>
@@ -240,8 +301,22 @@ export function PlaylistDetailPage({ id }: { id: number }): React.JSX.Element {
       ) : (
         <div className="glass overflow-hidden p-2">
           <div className="flex items-center justify-between px-3 py-2 text-[11px] text-white/35">
-            <span>Drag the handle or the row to reorder</span>
-            <span>{pluralize(songs.length, 'track')}</span>
+            <span>{bulk ? 'Choose tracks to remove, or select all' : 'Drag the handle or the row to reorder'}</span>
+            {bulk ? (
+              <span className="flex items-center gap-2">
+                <button
+                  className="btn-ghost !py-1 !text-[11px]"
+                  onClick={() => setPicked(picked.size === songs.length ? new Set() : new Set(songs.map((s) => s.id)))}
+                >
+                  {picked.size === songs.length ? 'Select none' : 'Select all'}
+                </button>
+                <button className="btn-danger !py-1 !text-[11px]" disabled={!picked.size} onClick={() => void removePicked()}>
+                  Remove selected{picked.size ? ` (${picked.size})` : ''}
+                </button>
+              </span>
+            ) : (
+              <span>{pluralize(songs.length, 'track')}</span>
+            )}
           </div>
           <div className="space-y-0.5">
             {songs.map((song: Song, i: number) => (
@@ -256,11 +331,16 @@ export function PlaylistDetailPage({ id }: { id: number }): React.JSX.Element {
                 isDragging={dragIndex === i}
                 dropIndicator={overIndex === i && dragIndex !== null && dragIndex !== i ? (dragIndex < i ? 'below' : 'above') : null}
                 onDragStart={(e) => {
+                  if (bulk) {
+                    e.preventDefault()
+                    return
+                  }
                   setDragIndex(i)
                   e.dataTransfer.effectAllowed = 'move'
                   e.dataTransfer.setData('text/plain', String(i))
                 }}
                 onDragOver={(e) => {
+                  if (bulk) return
                   e.preventDefault()
                   setOverIndex(i)
                 }}
@@ -273,16 +353,29 @@ export function PlaylistDetailPage({ id }: { id: number }): React.JSX.Element {
                   setOverIndex(null)
                 }}
                 trailing={
-                  <button
-                    className="icon-btn h-8 w-8 opacity-0 hover:!text-rose-300 group-hover:opacity-100"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      void window.auralis.playlists.removeSong(playlist.id, song.id)
-                    }}
-                    title="Remove from playlist"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
+                  bulk ? (
+                    <button
+                      className={cn('flex h-5 w-5 items-center justify-center rounded-md border transition', picked.has(song.id) ? 'border-transparent accent-gradient text-white' : 'border-white/20 text-transparent')}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        togglePicked(song.id)
+                      }}
+                      title="Select track"
+                    >
+                      <Check className="h-3 w-3" strokeWidth={3} />
+                    </button>
+                  ) : (
+                    <button
+                      className="icon-btn h-8 w-8 opacity-0 hover:!text-rose-300 group-hover:opacity-100"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        void window.auralis.playlists.removeSong(playlist.id, song.id)
+                      }}
+                      title="Remove from playlist"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  )
                 }
               />
             ))}

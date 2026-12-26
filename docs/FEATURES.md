@@ -9,9 +9,11 @@ Everything listed here is implemented in the app. Where a feature depends on an 
 - Files without tags fall back to the file name and "Unknown Artist/Album".
 - Duplicate files (same normalised path) are skipped, re-importing a moved or edited file updates it.
 - Watched folders: a re-scan skips files that have the same size and modification time as the last import. A background scan shows progress and can be cancelled from Local Music. A deleted file is marked as missing, not removed, and songs in a folder that was not scanned (for example an unplugged drive) stay untouched.
-- Edit metadata and lyrics for any song; the original file on disk is never modified.
+- Edit metadata and lyrics for any song; the original file on disk is never modified. The metadata editor has an optional, unticked box to also write the tags into the audio file; only then is the file changed, and a backup copy is kept first.
 - Remove songs from the library without deleting the file.
-- Views: All Songs, Albums, Artists, Playlists, Recently Played; filters for source (Everything / Local / Online), genre, length and favourites; sort by title, artist, album, added date, duration or year.
+- Views: All Songs, Albums, Artists, Playlists, Recently Added, Recently Played and Most Played; filters for source (Everything / Local / Online), artist, album, genre, length and favourites; sort by title, artist, album, date added, duration or play count. Lists above 2000 songs show the first 2000 rows and ask you to search or filter.
+- Library tools (Library page): a read-only duplicate report (same size and title, plus an exact hash check for files with the same size) and a missing-metadata report with an Edit button. Auralis never deletes duplicate files.
+- Playlists: folders (create, rename, delete, drag a playlist into a folder, move a playlist from its page), covers, duplicate, rename, bulk add and bulk remove of tracks, drag-and-drop track reorder, drag-and-drop playlist order, sorting by name, date created, last changed or number of tracks, and empty states.
 - Album and artist detail pages (open from library cards or search).
 
 ## Playback

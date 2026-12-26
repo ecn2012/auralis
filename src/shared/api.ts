@@ -5,15 +5,21 @@ import type {
   AuthResult,
   DownloadItem,
   DownloadStartOptions,
+  DuplicateGroup,
   ExternalContent,
   ExternalTrack,
   HistoryEntry,
   ImportResult,
+  FileTagWriteResult,
   LibraryScanProgress,
   ListeningStats,
+  MissingMetadataRow,
   MiniPlayerState,
   PlayerCommand,
   PlatformStatus,
+  Playlist,
+  PlaylistFolder,
+  PlaylistSortKey,
   PlaylistWithSongs,
   SessionInfo,
   Song,
@@ -54,18 +60,30 @@ export interface AuralisApi {
     updateSong(id: number, patch: SongPatch): Promise<Song | null>
     setFavorite(id: number, favorite: boolean): Promise<void>
     setCover(songId: number): Promise<Song | null>
+    findDuplicates(): Promise<DuplicateGroup[]>
+    findMissingMetadata(): Promise<MissingMetadataRow[]>
+    writeTagsToFile(songId: number, patch: SongPatch): Promise<FileTagWriteResult>
     onChanged(cb: () => void): () => void
   }
   playlists: {
     list(): Promise<PlaylistWithSongs[]>
+    listSorted(folderId: number | null, key: PlaylistSortKey): Promise<Playlist[]>
     create(name: string, songIds?: number[]): Promise<PlaylistWithSongs>
     rename(id: number, name: string, description?: string): Promise<void>
     remove(id: number): Promise<void>
     duplicate(id: number): Promise<PlaylistWithSongs | null>
     addSongs(id: number, songIds: number[]): Promise<void>
     removeSong(id: number, songId: number): Promise<void>
+    removeSongs(id: number, songIds: number[]): Promise<number>
     reorder(id: number, songIds: number[]): Promise<void>
     setCover(id: number): Promise<PlaylistWithSongs | null>
+    folders(): Promise<PlaylistFolder[]>
+    createFolder(name: string): Promise<PlaylistFolder>
+    renameFolder(id: number, name: string): Promise<void>
+    deleteFolder(id: number): Promise<void>
+    moveToFolder(id: number, folderId: number | null): Promise<void>
+    sort(folderId: number | null, key: PlaylistSortKey): Promise<void>
+    setSortOrder(orderedIds: number[]): Promise<void>
     onChanged(cb: () => void): () => void
   }
   history: {

@@ -163,9 +163,15 @@ function MetadataEditorModal(): React.JSX.Element {
   const close = (): void => useUI.getState().openMetadataEditor(null)
   const [form, setForm] = useState({ title: '', artist: '', album: '', albumArtist: '', genre: '', year: '', trackNo: '', discNo: '' })
   const [saving, setSaving] = useState(false)
+  const [writeFile, setWriteFile] = useState(false)
+  const [coverTouched, setCoverTouched] = useState(false)
+  const [coverPath, setCoverPath] = useState<string | null>(null)
 
   useEffect(() => {
     if (!song) return
+    setWriteFile(false)
+    setCoverTouched(false)
+    setCoverPath(song.coverPath)
     setForm({
       title: song.title,
       artist: song.artist,
@@ -185,7 +191,7 @@ function MetadataEditorModal(): React.JSX.Element {
   const save = async (): Promise<void> => {
     setSaving(true)
     try {
-      const updated = await window.auralis.library.updateSong(song.id, {
+      const patch = {
         title: form.title.trim() || song.title,
         artist: form.artist.trim() || 'Unknown Artist',
         album: form.album.trim() || 'Unknown Album',
@@ -193,10 +199,17 @@ function MetadataEditorModal(): React.JSX.Element {
         genre: form.genre.trim(),
         year: form.year ? Math.max(0, Math.min(9999, parseInt(form.year, 10) || 0)) || null : null,
         trackNo: form.trackNo ? Math.max(0, parseInt(form.trackNo, 10) || 0) || null : null,
-        discNo: form.discNo ? Math.max(0, parseInt(form.discNo, 10) || 0) || null : null
-      })
+        discNo: form.discNo ? Math.max(0, parseInt(form.discNo, 10) || 0) || null : null,
+        ...(coverTouched ? { coverPath } : {})
+      }
+      const updated = await window.auralis.library.updateSong(song.id, patch)
       if (updated) usePlayer.getState().syncSong(updated)
       useUI.getState().toast('Metadata saved to your library.', 'success')
+      if (writeFile && !song.streamOnly && song.source === 'local' && song.path) {
+        const res = await window.auralis.library.writeTagsToFile(song.id, patch)
+        if (res.song) usePlayer.getState().syncSong(res.song)
+        useUI.getState().toast(res.ok ? 'Tags also written to the audio file. A backup copy was kept.' : `Library saved, but the file was not changed: ${res.error || 'unknown error'}`, res.ok ? 'success' : 'error')
+      }
       close()
     } catch (err) {
       useUI.getState().toast(`Could not save metadata: ${(err as Error).message}`, 'error')
@@ -210,7 +223,7 @@ function MetadataEditorModal(): React.JSX.Element {
       open={songId !== null}
       onClose={close}
       title="Edit metadata"
-      subtitle="Saved in your Auralis library. Original audio files are never changed."
+      subtitle="Saved in your Auralis library. Original audio files are never changed unless you tick the box below."
       width="max-w-2xl"
       footer={
         <>
@@ -225,14 +238,19 @@ function MetadataEditorModal(): React.JSX.Element {
     >
       <div className="flex gap-5">
         <div className="w-40 shrink-0">
+          {song.source === 'local' && !song.streamOnly && !writeFile && (
+            <p className="mb-2 text-[11px] leading-relaxed text-white/40">Changes stay in the library. The audio file is not touched.</p>
+          )}
           <Artwork src={coverSrc(song)} seed={song.album || song.title} className="aspect-square w-full rounded-2xl shadow-lg" iconClassName="h-10 w-10" />
           <button
             className="btn-ghost mt-3 w-full !py-1.5 !text-xs"
             onClick={async () => {
               const updated = await window.auralis.library.setCover(song.id)
               if (updated) {
+                setCoverPath(updated.coverPath)
+                setCoverTouched(true)
                 usePlayer.getState().syncSong(updated)
-                useUI.getState().toast('Artwork updated.', 'success')
+                useUI.getState().toast('Artwork updated. Press Save changes to confirm.', 'success')
               }
             }}
           >
@@ -277,6 +295,15 @@ function MetadataEditorModal(): React.JSX.Element {
           </div>
         </div>
       </div>
+      {song.source === 'local' && !song.streamOnly && (
+        <label className="mt-4 flex cursor-pointer items-start gap-2.5 rounded-xl border border-white/[0.07] bg-white/[0.03] p-3 text-xs text-white/60">
+          <input type="checkbox" className="mt-0.5" checked={writeFile} onChange={(e) => setWriteFile(e.target.checked)} />
+          <span>
+            <span className="block font-medium text-white/80">Also write these tags into the audio file (optional)</span>
+            <span className="mt-0.5 block text-white/40">Auralis keeps a backup copy first. The audio data is not re-encoded. Leave this off to change the library only.</span>
+          </span>
+        </label>
+      )}
     </Modal>
   )
 }
@@ -300,7 +327,11 @@ function PlaylistFormModal(): React.JSX.Element {
     if (!name.trim()) return
     setBusy(true)
     try {
-      if (form?.mode === 'rename' && form.playlist) {
+      if (form?.mode === 'folder') {
+        if (form.folder) await window.auralis.playlists.renameFolder(form.folder.id, name)
+        else await window.auralis.playlists.createFolder(name)
+        useUI.getState().toast(form.folder ? 'Folder renamed.' : 'Folder created.', 'success')
+      } else if (form?.mode === 'rename' && form.playlist) {
         await window.auralis.playlists.rename(form.playlist.id, name, description)
         useUI.getState().toast('Playlist updated.', 'success')
       } else if (form) {
@@ -319,9 +350,9 @@ function PlaylistFormModal(): React.JSX.Element {
 
   return (
     <Modal
-      open={!!form}
+      open={!!form && form.mode !== 'folder'}
       onClose={close}
-      title={form?.mode === 'rename' ? 'Rename playlist' : 'Create playlist'}
+      title={form?.mode === 'folder' ? (form.folder ? 'Rename folder' : 'New folder') : form?.mode === 'rename' ? 'Rename playlist' : 'Create playlist'}
       width="max-w-md"
       footer={
         <>
@@ -329,14 +360,14 @@ function PlaylistFormModal(): React.JSX.Element {
             Cancel
           </button>
           <button className="btn-primary" onClick={() => void submit()} disabled={!name.trim() || busy}>
-            {form?.mode === 'rename' ? 'Save' : 'Create playlist'}
+            {form?.mode === 'folder' ? (form.folder ? 'Save folder' : 'Create folder') : form?.mode === 'rename' ? 'Save' : 'Create playlist'}
           </button>
         </>
       }
     >
       <div className="space-y-4">
         <div>
-          <label className="label">Playlist name</label>
+          <label className="label">{form?.mode === 'folder' ? 'Folder name' : 'Playlist name'}</label>
           <input className="input" autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void submit()} placeholder="e.g. Late night drive" maxLength={80} />
         </div>
         <div>

@@ -337,6 +337,11 @@ async function bootstrap(): Promise<void> {
   }
 
   const library = new LibraryManager(db, coversDir, notifyChanged)
+  try {
+    library.normalizePlaylistOrder()
+  } catch (err) {
+    console.warn('[db] playlist order normalization skipped', err)
+  }
   const history = new HistoryManager(db)
   const auth = new AuthManager(db, () => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('auth:changed')

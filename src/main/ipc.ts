@@ -224,6 +224,14 @@ export function registerIpc(ctx: IpcContext): void {
   ipcMain.handle('library:update-song', (_event, id: number, patch: SongPatch) => ctx.library.updateSong(id, patch || {}))
   ipcMain.handle('library:set-favorite', (_event, id: number, favorite: boolean) => ctx.library.setFavorite(id, !!favorite))
 
+  ipcMain.handle('library:find-duplicates', () => ctx.library.findDuplicateSongs())
+  ipcMain.handle('library:find-missing-metadata', () => ctx.library.findMissingMetadata())
+  ipcMain.handle('library:write-tags-to-file', async (_event, songId: number, patch: SongPatch) => {
+    const res = await ctx.library.writeMetadataToFile(songId, patch || {})
+    if (res.ok) ctx.sync.scheduleSync()
+    return res
+  })
+
   ipcMain.handle('library:set-cover', async (event, songId: number) => {
     const res = await dialog.showOpenDialog(senderWindow(event) ?? undefined!, {
       title: 'Choose album artwork',
@@ -245,6 +253,15 @@ export function registerIpc(ctx: IpcContext): void {
   ipcMain.handle('playlists:add-songs', (_event, id: number, songIds: number[]) => ctx.library.addSongsToPlaylist(id, songIds || []))
   ipcMain.handle('playlists:remove-song', (_event, id: number, songId: number) => ctx.library.removeSongFromPlaylist(id, songId))
   ipcMain.handle('playlists:reorder', (_event, id: number, songIds: number[]) => ctx.library.reorderPlaylist(id, songIds || []))
+  ipcMain.handle('playlists:remove-songs', (_event, id: number, songIds: number[]) => ctx.library.removeSongsFromPlaylist(id, songIds || []))
+  ipcMain.handle('playlists:list-sorted', (_event, folderId: number | null, key: string) => ctx.library.listPlaylistsSorted(folderId ?? null, (key || 'manual') as never))
+  ipcMain.handle('playlists:folders', () => ctx.library.listPlaylistFolders())
+  ipcMain.handle('playlists:create-folder', (_event, name: string) => ctx.library.createPlaylistFolder(name || ''))
+  ipcMain.handle('playlists:rename-folder', (_event, id: number, name: string) => ctx.library.renamePlaylistFolder(id, name || ''))
+  ipcMain.handle('playlists:delete-folder', (_event, id: number) => ctx.library.deletePlaylistFolder(id))
+  ipcMain.handle('playlists:move-to-folder', (_event, id: number, folderId: number | null) => ctx.library.movePlaylistToFolder(id, folderId ?? null))
+  ipcMain.handle('playlists:sort', (_event, folderId: number | null, key: string) => ctx.library.sortPlaylists(folderId ?? null, (key || 'manual') as never))
+  ipcMain.handle('playlists:set-sort-order', (_event, orderedIds: number[]) => ctx.library.setPlaylistSortOrder(orderedIds || []))
   ipcMain.handle('playlists:set-cover', async (event, id: number) => {
     const res = await dialog.showOpenDialog(senderWindow(event) ?? undefined!, {
       title: 'Choose playlist artwork',

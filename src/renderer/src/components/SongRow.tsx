@@ -81,6 +81,10 @@ export const SongRow = memo(function SongRow({
       onDrop={onDrop}
       onDragEnd={onDragEnd}
       onDoubleClick={play}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        openMenu(e)
+      }}
       className={cn(
         'group relative grid grid-cols-[28px_minmax(0,1fr)_auto] items-center gap-3 rounded-xl px-3 py-2 transition-colors duration-150 md:grid-cols-[28px_minmax(0,5fr)_minmax(0,3fr)_auto]',
         isCurrent ? 'bg-[color:var(--accent-soft)]' : 'hover:bg-white/[0.045]',

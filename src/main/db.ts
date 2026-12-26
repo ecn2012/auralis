@@ -7,8 +7,8 @@ const nodeRequire = createRequire(import.meta.url)
 
 export type Param = string | number | null | Uint8Array
 
-/** Schema version written to PRAGMA user_version. v1 = 1.1.0 schema. */
-export const SCHEMA_VERSION = 1
+/** Schema version written to PRAGMA user_version. v1 = 1.1.0 schema, v2 = 1.2.0 schema. */
+export const SCHEMA_VERSION = 2
 
 const SCHEMA_V1 = `
 CREATE TABLE IF NOT EXISTS songs (
@@ -161,6 +161,16 @@ const MIGRATIONS: Array<{ version: number; statements: string[] }> = [
       'CREATE INDEX IF NOT EXISTS idx_songs_artist ON songs(artist)',
       'CREATE INDEX IF NOT EXISTS idx_songs_favorite ON songs(favorite) WHERE favorite = 1'
     ]
+  },
+  {
+    version: 2,
+    statements: [
+      'CREATE TABLE IF NOT EXISTS playlist_folders (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)',
+      'CREATE INDEX IF NOT EXISTS idx_songs_added ON songs(added_at DESC)',
+      'CREATE INDEX IF NOT EXISTS idx_songs_genre ON songs(genre)',
+      'CREATE INDEX IF NOT EXISTS idx_songs_play ON songs(play_count DESC)',
+      'CREATE INDEX IF NOT EXISTS idx_songs_last_played ON songs(last_played_at DESC)'
+    ]
   }
 ]
 
@@ -199,6 +209,9 @@ function ensureSchema(db: Database): void {
   if (tableExists(db, 'playlists') && !columnExists(db, 'playlists', 'sync_id')) db.exec('ALTER TABLE playlists ADD COLUMN sync_id TEXT')
   if (tableExists(db, 'history') && !columnExists(db, 'history', 'sync_id')) db.exec('ALTER TABLE history ADD COLUMN sync_id TEXT')
   if (tableExists(db, 'songs') && !columnExists(db, 'songs', 'missing')) db.exec('ALTER TABLE songs ADD COLUMN missing INTEGER NOT NULL DEFAULT 0')
+  // v2 (1.2.0): playlist folders and manual playlist ordering. Existing rows get safe defaults.
+  if (tableExists(db, 'playlists') && !columnExists(db, 'playlists', 'folder_id')) db.exec('ALTER TABLE playlists ADD COLUMN folder_id INTEGER')
+  if (tableExists(db, 'playlists') && !columnExists(db, 'playlists', 'sort_order')) db.exec('ALTER TABLE playlists ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0')
   for (const migration of MIGRATIONS) {
     for (const statement of migration.statements) db.exec(statement)
   }
@@ -377,6 +390,9 @@ export async function openDbDetailed(file: string): Promise<OpenDbResult> {
       if (tableExists(db, 'playlists') && !columnExists(db, 'playlists', 'sync_id')) needsMigrationBackup = true
       if (tableExists(db, 'history') && !columnExists(db, 'history', 'sync_id')) needsMigrationBackup = true
       if (tableExists(db, 'songs') && !columnExists(db, 'songs', 'missing')) needsMigrationBackup = true
+      if (tableExists(db, 'playlists') && !columnExists(db, 'playlists', 'folder_id')) needsMigrationBackup = true
+      if (tableExists(db, 'playlists') && !columnExists(db, 'playlists', 'sort_order')) needsMigrationBackup = true
+      if (!tableExists(db, 'playlist_folders')) needsMigrationBackup = true
       if (userVersion(db) !== SCHEMA_VERSION) needsMigrationBackup = true
     } catch (err) {
       const stamp = new Date().toISOString().replace(/[:.]/g, '-')
