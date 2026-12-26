@@ -48,6 +48,8 @@ export function defaultSettings(userDataDir: string): AppSettings {
     audioOutput: 'default',
     shortcuts: sanitizeShortcuts({}),
     showRemainingTime: false,
+    backupDir: join(userDataDir, '..', 'Auralis Backups'),
+    backupIncludeMusic: false,
     autoFetchLyrics: true,
     autoCheckUpdates: true,
     activeProfileId: null
@@ -69,7 +71,7 @@ export function sanitizeSettings(input: unknown, userDataDir: string): AppSettin
   const boolKeys: Array<keyof AppSettings> = [
     'animations', 'eqEnabled', 'muted', 'gapless', 'showVisualizer', 'autoFetchLyrics', 'autoCheckUpdates',
     'minimizeToTray', 'closeToTray', 'startMinimized', 'launchOnStartup', 'miniAlwaysOnTop',
-    'resumePlayback', 'globalShortcuts', 'syncEnabled', 'autoScanFolders', 'autoScanOnStartup', 'showRemainingTime'
+    'resumePlayback', 'globalShortcuts', 'syncEnabled', 'autoScanFolders', 'autoScanOnStartup', 'showRemainingTime', 'backupIncludeMusic'
   ]
   for (const key of boolKeys) {
     if (typeof merged[key] !== 'boolean') (merged as unknown as Record<string, unknown>)[key] = defaults[key]
@@ -77,6 +79,7 @@ export function sanitizeSettings(input: unknown, userDataDir: string): AppSettin
   if (!REDUCED_MOTION.includes(merged.reducedMotion)) merged.reducedMotion = defaults.reducedMotion
   if (!isVisualizerStyle(merged.visualizerStyle)) merged.visualizerStyle = defaults.visualizerStyle
   if (typeof merged.audioOutput !== 'string' || !merged.audioOutput || merged.audioOutput.length > 512) merged.audioOutput = defaults.audioOutput
+  if (typeof merged.backupDir !== 'string' || !merged.backupDir || merged.backupDir.length > 1024) merged.backupDir = defaults.backupDir
   merged.shortcuts = sanitizeShortcuts(merged.shortcuts)
 
   merged.eqBands = normalizeBands(merged.eqBands)
@@ -147,6 +150,7 @@ export function mergeAndSanitize(current: AppSettings, patch: Partial<AppSetting
     launchOnStartup: 'boolean', miniAlwaysOnTop: 'boolean', resumePlayback: 'boolean', lastTrackId: 'number',
     lastPosition: 'number', globalShortcuts: 'boolean', syncEnabled: 'boolean', syncServerUrl: 'string',
     showVisualizer: 'boolean', visualizerStyle: 'string', audioOutput: 'string', shortcuts: 'object', showRemainingTime: 'boolean',
+    backupDir: 'string', backupIncludeMusic: 'boolean',
     autoFetchLyrics: 'boolean', autoCheckUpdates: 'boolean', activeProfileId: 'number'
   }
   for (const [key, value] of Object.entries(patch || {})) {
@@ -172,6 +176,7 @@ export function mergeAndSanitize(current: AppSettings, patch: Partial<AppSetting
   if (patchObj.reducedMotion !== undefined && !REDUCED_MOTION.includes(patchObj.reducedMotion as AppSettings['reducedMotion'])) sanitized.reducedMotion = current.reducedMotion
   if (patchObj.visualizerStyle !== undefined && !isVisualizerStyle(patchObj.visualizerStyle)) sanitized.visualizerStyle = current.visualizerStyle
   if (patchObj.audioOutput !== undefined && (typeof patchObj.audioOutput !== 'string' || !patchObj.audioOutput || patchObj.audioOutput.length > 512)) sanitized.audioOutput = current.audioOutput
+  if (patchObj.backupDir !== undefined && (typeof patchObj.backupDir !== 'string' || !patchObj.backupDir || patchObj.backupDir.length > 1024)) sanitized.backupDir = current.backupDir
   if (patchObj.volume !== undefined && (typeof patchObj.volume !== 'number' || !Number.isFinite(patchObj.volume))) sanitized.volume = current.volume
   if (patchObj.crossfade !== undefined && !isCrossfadeDuration(patchObj.crossfade)) sanitized.crossfade = current.crossfade
   return sanitized
@@ -199,5 +204,20 @@ export class SettingStore {
 
   setKey<K extends keyof AppSettings>(key: K, value: AppSettings[K]): AppSettings {
     return this.update({ [key]: value } as Partial<AppSettings>)
+  }
+
+  /** Validates settings from a backup and keeps this PC's backup folder, option and signed-in profile. */
+  restoreValues(raw: unknown): AppSettings {
+    const input = typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? { ...(raw as Record<string, unknown>) } : {}
+    input.backupDir = this.current.backupDir
+    input.backupIncludeMusic = this.current.backupIncludeMusic
+    // Accounts are local to each installation and are never part of a backup.
+    input.activeProfileId = this.current.activeProfileId
+    return sanitizeSettings(input, this.userDataDir)
+  }
+
+  /** Uses settings that were already saved to the database (for example after a restore). */
+  adopt(settings: AppSettings): void {
+    this.current = settings
   }
 }

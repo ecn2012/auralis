@@ -468,6 +468,97 @@ export async function runHarness(win: BrowserWindow, ctx: IpcContext): Promise<v
       )
       await js(win, "window.auralis.settings.update({ showRemainingTime: false, visualizerStyle: 'bars' })")
 
+      // 13. Phase 5: backup, validation, merge/replace restore, recovery and deletion
+      const p5Defaults = await js<any>(win, 'window.auralis.settings.get()')
+      check(
+        'phase5.backup settings default to library data only with a backup folder',
+        p5Defaults?.backupIncludeMusic === false && typeof p5Defaults?.backupDir === 'string' && p5Defaults.backupDir.length > 0,
+        JSON.stringify({ includeMusic: p5Defaults?.backupIncludeMusic, dir: p5Defaults?.backupDir })
+      )
+      const p5BackupDir = join(workDir, 'backups')
+      const p5WavPost = join(workDir, 'Post Backup.wav')
+      writeFileSync(p5WavPost, makeWav(2, 660))
+      await js(win, `window.auralis.settings.update({ backupDir: ${JSON.stringify(p5BackupDir)}, theme: 'ocean' })`)
+      const p5Created = await js<any>(win, 'window.auralis.backup.create({ includeMusic: false })')
+      const p5File = p5Created?.path
+      const p5Cats: string[] = p5Created?.summary?.manifest?.categories || []
+      check(
+        'phase5.create backup writes a valid versioned manifest',
+        p5Created?.ok === true && typeof p5File === 'string' && existsSync(p5File) && p5Created?.summary?.valid === true && p5Created?.summary?.manifest?.formatVersion === 1 && p5Created?.summary?.includesMusicFiles === false && p5Cats.includes('settings') && p5Cats.includes('playlists') && p5Cats.includes('history') && p5Cats.includes('lyrics') && p5Cats.includes('artwork'),
+        JSON.stringify({ counts: p5Created?.summary?.manifest?.counts })
+      )
+      const p5List = p5File ? await js<any[]>(win, 'window.auralis.backup.list()') : []
+      check(
+        'phase5.backup list validates the backup and shows details',
+        p5List.length === 1 && p5List[0].valid === true && p5List[0].manifest?.appVersion === '1.1.0' && p5List[0].createdAt > 0 && p5List[0].sizeBytes > 100,
+        JSON.stringify({ count: p5List.length, valid: p5List[0]?.valid })
+      )
+      await js(win, `window.auralis.library.importFiles(${JSON.stringify([p5WavPost])})`)
+      const p5FavTarget = (await js<any[]>(win, 'window.auralis.library.list()')).find((s) => s.path === wavA)
+      if (p5FavTarget) await js(win, `window.auralis.library.setFavorite(${p5FavTarget.id}, false)`)
+      const p5BeforePls = await js<any[]>(win, 'window.auralis.playlists.list()')
+      const p5QueuePl = p5BeforePls.find((p) => p.name === 'Smoke Queue')
+      if (p5QueuePl) await js(win, `window.auralis.playlists.remove(${p5QueuePl.id})`)
+      await js(win, "window.auralis.playlists.create('After Backup', [])")
+      const p5PrevMerge = p5File ? await js<any>(win, `window.auralis.backup.preview(${JSON.stringify(p5File)}, 'merge')`) : null
+      check(
+        'phase5.merge preview reports changes before confirmation',
+        p5PrevMerge?.ok === true && p5PrevMerge?.counts?.favouritesAdded >= 1 && (!p5QueuePl || p5PrevMerge?.counts?.playlistsAdded >= 1) && p5PrevMerge?.counts?.settingsReplaced === false,
+        JSON.stringify(p5PrevMerge?.counts)
+      )
+      const p5Merge = p5File ? await js<any>(win, `window.auralis.backup.restore(${JSON.stringify(p5File)}, 'merge')`) : null
+      await sleep(400)
+      const p5AfterMergeSongs = await js<any[]>(win, 'window.auralis.library.list()')
+      const p5AfterMergePls = await js<any[]>(win, 'window.auralis.playlists.list()')
+      const p5AfterMergeSettings = await js<any>(win, 'window.auralis.settings.get()')
+      check(
+        'phase5.merge restore combines data, keeps extra items and keeps current settings',
+        p5Merge?.ok === true && typeof p5Merge?.recoveryPath === 'string' && existsSync(p5Merge.recoveryPath) && !!p5FavTarget && p5AfterMergeSongs.some((s) => s.id === p5FavTarget.id && s.favorite === true) && p5AfterMergeSongs.some((s) => s.path === p5WavPost) && (!p5QueuePl || p5AfterMergePls.some((p) => p.name === 'Smoke Queue')) && p5AfterMergePls.some((p) => p.name === 'After Backup') && p5AfterMergeSettings?.theme === 'ocean',
+        JSON.stringify({ ok: p5Merge?.ok, error: p5Merge?.error, playlists: p5AfterMergePls.length })
+      )
+      await js(win, "window.auralis.settings.update({ theme: 'ember' })")
+      const p5PrevReplace = p5File ? await js<any>(win, `window.auralis.backup.preview(${JSON.stringify(p5File)}, 'replace')`) : null
+      check(
+        'phase5.replace preview reports replaced data',
+        p5PrevReplace?.ok === true && p5PrevReplace?.counts?.settingsReplaced === true && p5PrevReplace?.counts?.playlistsRemoved >= 1,
+        JSON.stringify({ counts: p5PrevReplace?.counts })
+      )
+      const p5Replace = p5File ? await js<any>(win, `window.auralis.backup.restore(${JSON.stringify(p5File)}, 'replace')`) : null
+      await sleep(400)
+      const p5AfterReplaceSongs = await js<any[]>(win, 'window.auralis.library.list()')
+      const p5AfterReplacePls = await js<any[]>(win, 'window.auralis.playlists.list()')
+      const p5AfterReplaceSettings = await js<any>(win, 'window.auralis.settings.get()')
+      check(
+        'phase5.replace restore restores backup data and keeps extra library tracks',
+        p5Replace?.ok === true && !!p5Replace?.recoveryPath && existsSync(p5Replace.recoveryPath) && !p5AfterReplacePls.some((p) => p.name === 'After Backup') && p5AfterReplaceSettings?.theme === 'ocean' && p5AfterReplaceSettings?.backupDir === p5BackupDir && p5AfterReplaceSongs.some((s) => s.path === p5WavPost) && p5AfterReplaceSongs.some((s) => s.id === p5FavTarget?.id && s.favorite === true),
+        JSON.stringify({ ok: p5Replace?.ok, error: p5Replace?.error, theme: p5AfterReplaceSettings?.theme, playlists: p5AfterReplacePls.length })
+      )
+      const p5Broken = join(p5BackupDir, 'Broken.auralis-backup')
+      writeFileSync(p5Broken, '{"manifest":{"format":"auralis-backup"},"payload":{}}', 'utf8')
+      const p5BrokenInspect = await js<any>(win, `window.auralis.backup.inspect(${JSON.stringify(p5Broken)})`)
+      const p5BrokenRestore = await js<any>(win, `window.auralis.backup.restore(${JSON.stringify(p5Broken)}, 'replace')`)
+      const p5AfterBrokenPls = await js<any[]>(win, 'window.auralis.playlists.list()')
+      check(
+        'phase5.corrupted backup is rejected safely without changing data',
+        p5BrokenInspect?.ok === false && p5BrokenRestore?.ok === false && p5BrokenRestore?.recoveryPath === null && p5AfterBrokenPls.length === p5AfterReplacePls.length && typeof p5BrokenRestore?.error === 'string' && p5BrokenRestore.error.length > 0,
+        JSON.stringify({ inspect: p5BrokenInspect?.error, restore: p5BrokenRestore?.error })
+      )
+      const p5Music = await js<any>(win, 'window.auralis.backup.create({ includeMusic: true })')
+      const p5MusicPath: string = p5Music?.path || ''
+      const p5MusicSidecar = p5MusicPath ? p5MusicPath.replace(/\.auralis-backup$/, '.music') : ''
+      check(
+        'phase5.optional music backup copies local files only when requested',
+        p5Music?.ok === true && p5Music?.summary?.includesMusicFiles === true && (p5Music?.summary?.manifest?.counts?.musicFiles ?? 0) >= 1 && !!p5MusicSidecar && existsSync(p5MusicSidecar),
+        JSON.stringify({ count: p5Music?.summary?.manifest?.counts?.musicFiles, sidecar: !!p5MusicSidecar && existsSync(p5MusicSidecar) })
+      )
+      const p5MusicList = await js<any[]>(win, 'window.auralis.backup.list()')
+      const p5Del = p5MusicPath ? await js<any>(win, `window.auralis.backup.remove(${JSON.stringify(p5MusicPath)})`) : null
+      check(
+        'phase5.backup list flags invalid files and delete removes backup and music folder',
+        p5MusicList.some((b) => b.valid && b.includesMusicFiles) && p5MusicList.some((b) => !b.valid) && p5Del?.ok === true && !!p5MusicPath && !existsSync(p5MusicPath) && !!p5MusicSidecar && !existsSync(p5MusicSidecar),
+        JSON.stringify({ valid: p5MusicList.filter((b) => b.valid).length, invalid: p5MusicList.filter((b) => !b.valid).length })
+      )
+
       // 11. Persistence: DB file exists and has data
       check('database file exists', existsSync(join(app.getPath('userData'), 'auralis.db')))
       report.durationMs = Date.now() - new Date(report.startedAt as string).getTime()

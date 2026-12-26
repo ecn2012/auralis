@@ -12,6 +12,7 @@ import { SyncManager } from './sync'
 import { registerIpc, getLastMiniState, type IpcContext } from './ipc'
 import { handleMediaProtocol, registerMediaScheme } from './protocol'
 import { UpdateChecker } from './updater'
+import { BackupManager } from './backup'
 import { runHarness } from './harness'
 
 
@@ -381,6 +382,11 @@ async function bootstrap(): Promise<void> {
     }
   )
   updaterRef = updater
+  const backup = new BackupManager(db, settings, coversDir, join(userData, 'recovery-backups'), app.getVersion(), {
+    onProgress: (progress) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('backup:progress', progress)
+    }
+  })
 
   ctx = {
     db,
@@ -391,6 +397,7 @@ async function bootstrap(): Promise<void> {
     platforms,
     downloads,
     sync,
+    backup,
     coversDir,
     resourcesDir: resourcesDir(),
     getMainWindow: () => mainWindow,

@@ -9,6 +9,7 @@ import type { AuthManager } from './auth'
 import type { PlatformManager } from './platforms'
 import type { DownloadManager } from './downloads'
 import type { SyncManager } from './sync'
+import type { BackupManager } from './backup'
 import type {
   AppInfo,
   AppSettings,
@@ -34,6 +35,7 @@ export interface IpcContext {
   platforms: PlatformManager
   downloads: DownloadManager
   sync: SyncManager
+  backup: BackupManager
   coversDir: string
   resourcesDir: string
   getMainWindow: () => BrowserWindow | null
@@ -414,6 +416,63 @@ export function registerIpc(ctx: IpcContext): void {
   ipcMain.handle('sync:update-server-url', (_event, url: string) => {
     ctx.sync.updateServerUrl(String(url || '').trim())
     return ctx.sync.disable()
+  })
+
+  // ---------------- Backup & restore ----------------
+
+  ipcMain.handle('backup:list', () => ctx.backup.listBackups())
+
+  ipcMain.handle('backup:choose-folder', async (event) => {
+    const res = await dialog.showOpenDialog(senderWindow(event) ?? undefined!, {
+      title: 'Choose a backup folder',
+      properties: ['openDirectory', 'createDirectory'],
+      defaultPath: ctx.settings.current.backupDir
+    })
+    if (res.canceled || !res.filePaths[0]) return null
+    const folder = res.filePaths[0]
+    ctx.settings.update({ backupDir: folder })
+    try {
+      mkdirSync(folder, { recursive: true })
+    } catch {}
+    return folder
+  })
+
+  ipcMain.handle('backup:choose-file', async (event) => {
+    const res = await dialog.showOpenDialog(senderWindow(event) ?? undefined!, {
+      title: 'Choose an Auralis backup',
+      properties: ['openFile'],
+      filters: [{ name: 'Auralis backups', extensions: ['auralis-backup'] }]
+    })
+    if (res.canceled || !res.filePaths[0]) return null
+    return res.filePaths[0]
+  })
+
+  ipcMain.handle('backup:inspect', (_event, file: string) => ctx.backup.inspectBackup(file))
+
+  ipcMain.handle('backup:preview', (_event, file: string, mode: 'merge' | 'replace') => ctx.backup.previewRestore(file, mode))
+
+  ipcMain.handle('backup:create', (_event, options?: { includeMusic?: boolean }) =>
+    ctx.backup.createBackup({ includeMusic: !!options?.includeMusic })
+  )
+
+  ipcMain.handle('backup:remove', (_event, file: string) => ctx.backup.deleteBackup(file))
+
+  ipcMain.handle('backup:restore', async (_event, file: string, mode: 'merge' | 'replace') => {
+    const result = await ctx.backup.restoreBackup(file, mode)
+    if (result.ok) {
+      const current = ctx.settings.current
+      if (current.libraryFolders.length) ctx.library.watchFolders(current.autoScanFolders ? current.libraryFolders : [])
+      if (current.downloadDir) {
+        try {
+          mkdirSync(current.downloadDir, { recursive: true })
+        } catch {}
+      }
+      ctx.refreshIntegration()
+      ctx.sync.scheduleSync()
+      sendToMain('library:changed')
+      sendToMain('playlists:changed')
+    }
+    return result
   })
 
   // ---------------- Mini player ----------------

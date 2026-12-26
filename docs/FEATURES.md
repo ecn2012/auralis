@@ -97,9 +97,27 @@ See [ACCOUNTS_AND_SYNC.md](ACCOUNTS_AND_SYNC.md). Local-first accounts: register
 - Mini Player: always on top.
 - Cloud Sync: server URL, enable/disable, sync now, status and last sync summary.
 - Data Management: storage locations with open-folder buttons; maintenance actions to clear listening history and reset preferences.
+- Backup & Restore: choose the backup folder, create a backup (optional music-file copy is off by default), see every backup with date, size, counts and validation status, preview Merge or Replace before confirming, restore from any backup file, and delete backups with confirmation. Create Backup and Restore show clear progress and completion feedback.
 - Keyboard Shortcuts: the full shortcut list, a recorder (click Change, press keys, Esc cancels, Backspace clears, duplicates are refused) and Reset to defaults. System-wide media keys and `Esc` are listed too. Press `Shift` + `?` in the app to open the shortcut overlay.
 - Data Management → Reset preferences also resets remaining time, output device, shortcuts and mute.
 - About Auralis (version, paths, credits).
+
+## Backup & restore
+
+- **Create backup** in Settings → Backup & Restore. Choose the backup folder; backups are named with the date and time and use the `.auralis-backup` format.
+- A backup contains: settings and preferences (including equaliser presets, shortcuts, library folders and saved queues), playlists with folders and order, favourites, listening history and play counts, lyrics (plain and synced), edited track metadata and cached artwork. The artwork references travel with the backup and the image files are stored inside it.
+- Each backup has a manifest with the format version (1), Auralis app version, library schema version, creation timestamp, included data categories, item counts and integrity information (SHA-256 of the payload plus its byte size). Each artwork file also has its own SHA-256. The full document is validated before any restore starts.
+- **Portability**: the format uses portable song keys (normalised path for local files, platform plus external id for online tracks) and file names for artwork. Backups from one Auralis 1.2.0 installation open on another. A backup from a newer format version or newer library schema is rejected with a clear message.
+- **Music files** are not included in ordinary backups. The **Include music files** switch (off by default) copies local audio files into a folder next to the backup. Each copied file is checked against its stored SHA-256 before it is shown as available or restored; a file that fails the check is reported and skipped. Files are restored only to the path of their own library track when the file is missing, and existing files are never overwritten.
+- **Restore**: pick a backup from the list or use **Restore from file…**. Choose **Merge** or **Replace** and review the preview first.
+  - **Merge** combines the backup with current data: adds missing tracks and playlists, joins favourites (true wins), combines history without duplicates, fills missing lyrics/artwork, lets newer track details win, appends new tracks to matching playlists and keeps current settings. It never deletes current data.
+  - **Replace** replaces settings, playlists, playlist folders, favourites, listening history, lyrics and track details with the backup. Library tracks that are not in the backup stay in the library. References such as the last track and saved queues are remapped to the restored items.
+- **Duplicate handling**: songs match by portable key, playlists match by sync id or name, history entries match by sync id or exact song/time/duration. Running the same merge twice changes nothing.
+- **Missing files**: when a local music file is not on this PC, its library entry is kept and marked as missing, so playlists, favourites and history stay intact. The preview and result show how many tracks are missing.
+- **Recovery and safety**: before every restore a recovery backup of the current data is created, read back and verified. If it cannot be created or verified, the restore stops with no changes. Artwork and optional music files are prepared before the database update; all database changes run in one SQLite transaction. A failure rolls everything back and reports the error. The recovery backup stays available and can be restored with **Restore from file…**. Corrupted, tampered, incomplete or unsupported backups are rejected without changing data.
+- **Backup list and deletion**: every backup in the folder shows its date, size, app version, counts and validation status. Delete a backup with confirmation; its copied music folder is removed too.
+- **Not included**: local account passwords, connected platform tokens, cloud sync credentials and the database file itself. The backup format reserves a category for smart playlists; this version has no smart-playlist feature, so the category is empty.
+- **Cloud Sync**: Replace marks removed playlists as deleted so the deletion syncs to other devices. History and favourites are combined by sync, not deleted on the sync server, so older history entries or favourites from another device can come back after the next sync.
 
 ## Internationalisation
 

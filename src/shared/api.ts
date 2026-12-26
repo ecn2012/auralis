@@ -1,4 +1,15 @@
 import type {
+  BackupCreateOptions,
+  BackupCreateResult,
+  BackupDeleteResult,
+  BackupInspection,
+  BackupSummary,
+  RestoreMode,
+  RestorePreview,
+  RestoreProgress,
+  RestoreResult
+} from './backup'
+import type {
   Account,
   AppInfo,
   AppSettings,
@@ -45,6 +56,17 @@ export interface AuralisApi {
   settings: {
     get(): Promise<AppSettings>
     update(patch: Partial<AppSettings>): Promise<AppSettings>
+  }
+  backup: {
+    list(): Promise<BackupSummary[]>
+    chooseFolder(): Promise<string | null>
+    chooseFile(): Promise<string | null>
+    inspect(path: string): Promise<BackupInspection>
+    preview(path: string, mode: RestoreMode): Promise<RestorePreview>
+    create(options?: BackupCreateOptions): Promise<BackupCreateResult>
+    restore(path: string, mode: RestoreMode): Promise<RestoreResult>
+    remove(path: string): Promise<BackupDeleteResult>
+    onProgress(cb: (progress: RestoreProgress) => void): () => void
   }
   library: {
     list(): Promise<Song[]>

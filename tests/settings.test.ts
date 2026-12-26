@@ -232,3 +232,29 @@ describe('Phase 4 settings', () => {
     db!.run("DELETE FROM settings WHERE key = 'app'")
   })
 })
+
+describe('Phase 5 settings', () => {
+  it('has a backup folder and keeps music-file copying off by default', () => {
+    const defaults = defaultSettings(musicDir)
+    expect(defaults.backupIncludeMusic).toBe(false)
+    expect(defaults.backupDir).toBe(join(musicDir, '..', 'Auralis Backups'))
+  })
+
+  it('saves backup settings, rejects invalid values and upgrades old settings rows', () => {
+    const store = new SettingStore(db!, musicDir)
+    store.update({ backupDir: 'C:/Auralis Backups', backupIncludeMusic: true })
+    const loaded = loadSettings(db!, musicDir)
+    expect(loaded.backupDir).toBe('C:/Auralis Backups')
+    expect(loaded.backupIncludeMusic).toBe(true)
+    // Invalid patches keep the previous good value.
+    expect(store.update({ backupDir: '' }).backupDir).toBe('C:/Auralis Backups')
+    expect(store.update({ backupDir: 'x'.repeat(1100) }).backupDir).toBe('C:/Auralis Backups')
+    expect(store.update({ backupDir: 42 as never }).backupDir).toBe('C:/Auralis Backups')
+    expect(store.update({ backupIncludeMusic: 'yes' as never }).backupIncludeMusic).toBe(true)
+    // Old or hand-edited settings load with safe backup defaults.
+    expect(sanitizeSettings({ theme: 'violet' }, musicDir).backupIncludeMusic).toBe(false)
+    expect(sanitizeSettings({ backupDir: '', backupIncludeMusic: 'yes' }, musicDir).backupIncludeMusic).toBe(false)
+    expect(sanitizeSettings({ backupDir: '' }, musicDir).backupDir).toBe(defaultSettings(musicDir).backupDir)
+    store.update({ backupDir: join(musicDir, '..', 'Auralis Backups'), backupIncludeMusic: false })
+  })
+})

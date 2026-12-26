@@ -270,6 +270,10 @@ export interface AppSettings {
   shortcuts: Record<string, string>
   /** Show the remaining time instead of the duration in the player bar and Now Playing. */
   showRemainingTime: boolean
+  /** Folder where Auralis writes backup files. */
+  backupDir: string
+  /** Also copy local music files into a backup. Off by default. */
+  backupIncludeMusic: boolean
   autoFetchLyrics: boolean
   autoCheckUpdates: boolean
   activeProfileId: number | null

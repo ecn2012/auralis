@@ -33,6 +33,17 @@ const api: AuralisApi = {
     get: () => invoke('settings:get'),
     update: (patch) => invoke('settings:update', patch)
   },
+  backup: {
+    list: () => invoke('backup:list'),
+    chooseFolder: () => invoke('backup:choose-folder'),
+    chooseFile: () => invoke('backup:choose-file'),
+    inspect: (path) => invoke('backup:inspect', path),
+    preview: (path, mode) => invoke('backup:preview', path, mode),
+    create: (options) => invoke('backup:create', options),
+    restore: (path, mode) => invoke('backup:restore', path, mode),
+    remove: (path) => invoke('backup:remove', path),
+    onProgress: (cb) => on<[Parameters<typeof cb>[0]]>('backup:progress', cb)
+  },
   library: {
     list: () => invoke('library:list'),
     importFiles: (paths) => invoke('library:import-files', paths),

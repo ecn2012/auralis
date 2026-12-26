@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
 import {
+  ArchiveRestore,
   Cloud,
   Database,
   Download,
@@ -41,10 +42,11 @@ import { usePlayer } from '../store/player'
 import { engine } from '../lib/audio'
 import { PageHeader } from '../components/Page'
 import { EqualizerPanel } from '../components/Equalizer'
+import { BackupRestoreSection } from '../components/BackupRestore'
 import { Logo } from '../components/Logo'
 import { cn, formatDateTime } from '../lib/utils'
 
-type SectionId = 'appearance' | 'playback' | 'audio' | 'library' | 'downloads' | 'system' | 'mini' | 'sync' | 'data' | 'shortcuts' | 'about'
+type SectionId = 'appearance' | 'playback' | 'audio' | 'library' | 'downloads' | 'system' | 'mini' | 'sync' | 'data' | 'backup' | 'shortcuts' | 'about'
 
 const SECTIONS: Array<{ id: SectionId; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'appearance', label: 'Appearance', icon: Palette },
@@ -56,6 +58,7 @@ const SECTIONS: Array<{ id: SectionId; label: string; icon: React.ComponentType<
   { id: 'mini', label: 'Mini Player', icon: PictureInPicture2 },
   { id: 'sync', label: 'Cloud Sync', icon: Cloud },
   { id: 'data', label: 'Data Management', icon: Database },
+  { id: 'backup', label: 'Backup & Restore', icon: ArchiveRestore },
   { id: 'shortcuts', label: 'Keyboard Shortcuts', icon: Keyboard },
   { id: 'about', label: 'About Auralis', icon: Info }
 ]
@@ -678,7 +681,7 @@ function DataSection(): React.JSX.Element {
             <RotateCcw className="h-3.5 w-3.5" /> Reset preferences
           </button>
         </div>
-        <p className="mt-3 text-[11px] leading-relaxed text-white/35">To back up your library, playlists, accounts and settings, copy the application data folder. Music files themselves remain wherever you imported them from.</p>
+        <p className="mt-3 text-[11px] leading-relaxed text-white/35">Use Backup &amp; Restore to protect your library, playlists, settings and lyrics. Backups stay on your PC and music files are only copied when you ask for it.</p>
       </Card>
     </>
   )
@@ -944,6 +947,7 @@ export function SettingsPage(): React.JSX.Element {
           {section === 'mini' && <MiniSection />}
           {section === 'sync' && <SyncSection />}
           {section === 'data' && <DataSection />}
+          {section === 'backup' && <BackupRestoreSection />}
           {section === 'shortcuts' && <ShortcutsSection />}
           {section === 'about' && <AboutSection />}
         </motion.div>
