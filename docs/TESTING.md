@@ -15,24 +15,26 @@ npm run lint        # ESLint flat config
 npm test
 ```
 
-`tests/` contains 124 tests in 17 files:
+`tests/` contains 160 tests in 19 files:
 
 | File | Covers |
 | --- | --- |
 | `tests/url-detect.test.ts` | Platform detection and URL normalisation for Spotify, YouTube/YouTube Music, SoundCloud, Apple Music (including `?i=` track ids), Audiomack and direct audio links; audio extension helpers |
-| `tests/lrc.test.ts` | Synced and plain LRC parsing, multi-timestamp lines, metadata tags, sorting, current-line lookup, plain-to-LRC conversion |
+| `tests/lrc.test.ts` | Synced and plain LRC parsing, multi-timestamp lines, metadata tags, sorting, current-line lookup, plain-to-LRC conversion, re-timing a single line (plain and timed, bracket escaping), LRC time formatting |
 | `tests/eq-validation.test.ts` | Equaliser presets and clamping, username/email/password validation, http(s) URL check |
 | `tests/sync.test.ts` | Song sync keys and snapshot merging: playlists LWW, tombstones, favourites, history union, settings, metadata overrides |
 | `tests/sync-server.test.ts` | The bundled sync server on an ephemeral port: health, register (weak password, duplicate), login (bad password), authenticated snapshot GET/PUT, 401 without token |
 | `tests/history.test.ts` | Listen threshold and played-time helpers |
 | `tests/lyrics.test.ts` | Lyrics lookup helpers |
 | `tests/update.test.ts` | Version comparison and release parsing for the update checker |
-| `tests/database.test.ts` | New database creation, reopening a 1.1.0 database, adding a missing column with a backup, corrupt file backup, transaction rollback, history record consistency |
-| `tests/settings.test.ts` | Defaults, save and reload, replacement of invalid stored values, corrupted JSON, validation of updates |
+| `tests/database.test.ts` | New database creation, reopening a 1.1.0 database, adding a missing column with a backup, corrupt file backup, transaction rollback, history record consistency, opening a copy of a v2 library with Phase 4 data (no migration) |
+| `tests/settings.test.ts` | Defaults, save and reload, replacement of invalid stored values, corrupted JSON, validation of updates, Phase 4 keys (mute, remaining time, visualiser style, output device, shortcuts), old stored settings getting the new defaults |
 | `tests/library.test.ts` | Recursive scan with generated WAV files, unchanged-file skip, changed-size re-import, corrupted file fallback, missing file flagging (no removal, no flag for unscanned folders), re-appearance, cancel, transactional playlist order |
 | `tests/phase1.test.ts` | Media path allow-list, empty folder scan, no parallel scan, read-only check of a copy of a real 1.1.0 database |
 | `tests/crossfade.test.ts` | Crossfade options and safe defaults, duration shortening for short tracks, equal-power fade curves (no jumps), fade start timing for every allowed duration |
 | `tests/queue.test.ts` | Play next and add to queue, remove, clear, reorder (with and without shuffle), deleted-song removal, empty queue, shuffle without immediate repeats, unshuffle, repeat off/all/one, previous track, recent queues cleanup and naming |
+| `tests/shortcuts.test.ts` | Shortcut parsing and formatting, matching (modifiers, Meta as Ctrl, `?`, `Ctrl+,`), default map actions, `Ctrl+F` spare search key, user overrides, clearing a shortcut, sanitising invalid values and duplicates, building combinations from key events |
+| `tests/player-extra.test.ts` | Remaining time, visualiser style list and normalisation, output device normalisation, fallback and labels, merged equaliser preset names |
 
 Run a single file with `npx vitest run tests/sync.test.ts`.
 
@@ -50,7 +52,7 @@ npm run smoke
 3. The harness in `src/main/harness.ts` runs through the app's real UI and IPC APIs.
 4. The script prints failures and exits non-zero if any check fails or the report is missing.
 
-### What the smoke test checks (38 checks)
+### What the smoke test checks (72 checks)
 
 - **Library**: import two generated WAV files, list songs, edit metadata, set a favourite.
 - **Playlists**: create, reorder, duplicate, rename, remove.
@@ -63,10 +65,11 @@ npm run smoke
 - **Downloads**: reject a protected Spotify link with a clear message; download a real WAV from a local HTTP server with range support until completion; confirm auto-import adds it to the library.
 - **Cloud sync** (with the local sync server): enable sync, first sync succeeds, playlists are preserved after a sync run, a second run reports synced.
 - **Database**: the database file exists on disk.
+- **Phase 4** (8 checks): new settings defaults, visualiser style and remaining time save and validate, shortcut sanitising (invalid and duplicate keys), the real `M` key handler mutes and saves the mute state, shortcuts do not fire inside a text input, an unknown output device is rejected and playback stays on the default, re-timing one lyric line saves it while other plain lines stay, and the new settings survive a reload.
 
 A typical run takes about 15 seconds. Set `AURALIS_KEEP_SMOKE=1` to keep the temporary folder for inspection.
 
-The packaged build was checked the same way before release: `release/win-unpacked/Auralis.exe` was launched with `AURALIS_SMOKE`, a fresh `AURALIS_USER_DATA` folder and the bundled sync server, and reported **38 passed, 0 failed**. The Phase 2 development build reported **56 passed, 0 failed** (the same 38 checks plus 18 checks for crossfade, missing files, queue actions, shuffle/repeat and saved queues). The Phase 3 development build reports **64 passed, 0 failed** (the same 56 checks plus 8 checks for playlist folders, bulk remove, duplicate detection, missing-metadata detection and play counts).
+The packaged build was checked the same way before release: `release/win-unpacked/Auralis.exe` was launched with `AURALIS_SMOKE`, a fresh `AURALIS_USER_DATA` folder and the bundled sync server, and reported **38 passed, 0 failed**. The Phase 2 development build reported **56 passed, 0 failed** (the same 38 checks plus 18 checks for crossfade, missing files, queue actions, shuffle/repeat and saved queues). The Phase 3 development build reported **64 passed, 0 failed** (the same 56 checks plus 8 checks for playlist folders, bulk remove, duplicate detection, missing-metadata detection and play counts). The Phase 4 development build reports **72 passed, 0 failed** in two runs in a row (the same 64 checks plus 8 checks for Phase 4 settings, shortcut handling, the output device fallback, lyric re-timing and reload).
 
 ### Screenshot capture
 

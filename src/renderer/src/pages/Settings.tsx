@@ -1,12 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
 import {
-  Activity,
   Cloud,
   Database,
   Download,
   FolderOpen,
   HardDrive,
+  Headphones,
   Info,
   Keyboard,
   Music2,
@@ -25,9 +25,20 @@ import {
 } from 'lucide-react'
 import type { AppSettings } from '@shared/types'
 import { CROSSFADE_OPTIONS } from '@shared/crossfade'
+import {
+  DEFAULT_OUTPUT_DEVICE,
+  VISUALIZER_STYLES,
+  normalizeOutputDevices,
+  outputDeviceLabel,
+  resolveOutputDevice,
+  type OutputDevice
+} from '@shared/player-extra'
+import { SHORTCUTS as SHORTCUT_DEFS, comboKey, comboLabel, effectiveShortcuts, eventToCombo } from '@shared/shortcuts'
 import { useSettings } from '../store/settings'
 import { useAppInfo, useSync, useUpdate } from '../store/features'
 import { useUI } from '../store/ui'
+import { usePlayer } from '../store/player'
+import { engine } from '../lib/audio'
 import { PageHeader } from '../components/Page'
 import { EqualizerPanel } from '../components/Equalizer'
 import { Logo } from '../components/Logo'
@@ -182,18 +193,20 @@ function PlaybackSection(): React.JSX.Element {
             </select>
           </div>
           <Toggle checked={s.resumePlayback} onChange={(v) => void update({ resumePlayback: v })} title="Remember playback position" description="Reopens your last song at the exact position when you start Auralis again." />
-          <Toggle checked={s.showVisualizer} onChange={(v) => void update({ showVisualizer: v })} title="Show visualiser in Now Playing" description="The canvas reacts to the actual audio output through a Web Audio analyser." />
+          <Toggle checked={s.showVisualizer} onChange={(v) => void update({ showVisualizer: v })} title="Show visualiser in Now Playing" description="The canvas reacts to the actual audio output through a Web Audio analyser. Press V to toggle it." />
+          <Toggle checked={s.showRemainingTime} onChange={(v) => void update({ showRemainingTime: v })} title="Show remaining time" description="Show the time left in the player bar and Now Playing instead of the total duration." />
           <Toggle checked={s.autoFetchLyrics} onChange={(v) => void update({ autoFetchLyrics: v })} title="Fetch lyrics automatically" description="When a local song has no embedded lyrics, Auralis looks up synced lyrics on LRCLIB (free, no account) and saves them." />
           <div className="flex items-center justify-between gap-4 rounded-2xl border border-white/[0.06] bg-white/[0.025] px-4 py-3.5">
             <div>
               <p className="text-[13.5px] font-medium text-white/90">Visualiser style</p>
-              <p className="mt-0.5 text-xs text-white/40">Bars, wave, circular or spectrum. Switch it live from the Now Playing screen.</p>
+              <p className="mt-0.5 text-xs text-white/40">Six styles, from classic bars to particles. Switch it live from Now Playing or with the V key.</p>
             </div>
-            <select className="input !w-40 !py-2" value={s.visualizerStyle} onChange={(e) => void update({ visualizerStyle: e.target.value as AppSettings['visualizerStyle'] })}>
-              <option value="bars" className="bg-[#140f2c]">Bars</option>
-              <option value="wave" className="bg-[#140f2c]">Wave</option>
-              <option value="circular" className="bg-[#140f2c]">Circular</option>
-              <option value="spectrum" className="bg-[#140f2c]">Spectrum</option>
+            <select className="input !w-40 !py-2" aria-label="Visualiser style" value={s.visualizerStyle} onChange={(e) => void update({ visualizerStyle: e.target.value as AppSettings['visualizerStyle'] })}>
+              {VISUALIZER_STYLES.map((v) => (
+                <option key={v.id} value={v.id} className="bg-[#140f2c]">
+                  {v.label}
+                </option>
+              ))}
             </select>
           </div>
         </div>
@@ -208,6 +221,80 @@ function PlaybackSection(): React.JSX.Element {
         </ul>
       </Card>
     </>
+  )
+}
+
+function AudioOutputCard(): React.JSX.Element {
+  const s = useSettings((st) => st.settings)!
+  const toast = useUI((st) => st.toast)
+  const outputDevice = usePlayer((st) => st.outputDevice)
+  const [supported, setSupported] = useState(true)
+  const [devices, setDevices] = useState<OutputDevice[]>([])
+  const [loading, setLoading] = useState(true)
+
+  const refresh = async (): Promise<OutputDevice[]> => {
+    const ok = engine.canSelectOutput()
+    setSupported(ok)
+    const list = ok ? normalizeOutputDevices(await engine.listOutputs()) : []
+    setDevices(list)
+    setLoading(false)
+    return list
+  }
+
+  useEffect(() => {
+    void refresh()
+    const md = navigator.mediaDevices
+    if (!md?.addEventListener) return
+    const onChange = (): void => {
+      void refresh()
+    }
+    md.addEventListener('devicechange', onChange)
+    return () => md.removeEventListener('devicechange', onChange)
+  }, [])
+
+  const current = resolveOutputDevice(s.audioOutput, devices)
+
+  const select = async (id: string): Promise<void> => {
+    const ok = await usePlayer.getState().setOutputDevice(id)
+    if (ok) {
+      toast('Audio output: ' + outputDeviceLabel(id, devices) + '.', 'success')
+    } else {
+      const list = await refresh()
+      toast('That audio output device is not available. Using ' + outputDeviceLabel(resolveOutputDevice(id, list), list) + '.', 'error')
+    }
+  }
+
+  return (
+    <Card title="Audio output" description="Choose where music plays. Output selection depends on the Chromium build and on Windows audio permissions.">
+      {!supported ? (
+        <p className="rounded-xl border border-white/[0.07] bg-white/[0.03] px-4 py-3 text-xs leading-relaxed text-white/50">
+          This build does not support choosing an audio output device. Audio always plays on the system default device.
+        </p>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/[0.06] bg-white/[0.025] px-4 py-3.5">
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 text-[13.5px] font-medium text-white/90">
+              <Headphones className="h-4 w-4 text-[color:var(--accent)]" /> Output device
+            </p>
+            <p className="mt-0.5 text-xs leading-relaxed text-white/40">
+              {loading ? 'Looking for output devices…' : devices.length ? devices.length + 1 + ' choices. The active device is marked in the player bar.' : 'No other output devices were found. Audio uses the system default device.'}
+              {s.audioOutput !== current ? ' The saved device is not connected, so the system default is used.' : ''}
+            </p>
+          </div>
+          <select className="input !w-56 !py-2" aria-label="Audio output device" value={current} onChange={(e) => void select(e.target.value)}>
+            <option value={DEFAULT_OUTPUT_DEVICE} className="bg-[#140f2c]">{outputDeviceLabel(DEFAULT_OUTPUT_DEVICE, devices)}</option>
+            {devices.map((d) => (
+              <option key={d.deviceId} value={d.deviceId} className="bg-[#140f2c]">
+                {d.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      <p className="mt-2 text-[11px] leading-relaxed text-white/35">
+        Player output: {outputDeviceLabel(outputDevice, devices)}. Windows can hide device names until Auralis may use audio devices; unnamed devices get numbered names.
+      </p>
+    </Card>
   )
 }
 
@@ -558,6 +645,10 @@ function DataSection(): React.JSX.Element {
                     resumePlayback: true,
                     showVisualizer: true,
                     visualizerStyle: 'bars',
+                    showRemainingTime: false,
+                    audioOutput: 'default',
+                    shortcuts: {},
+                    muted: false,
                     eqEnabled: false,
                     eqBands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
                     eqPreset: 'Flat',
@@ -573,6 +664,12 @@ function DataSection(): React.JSX.Element {
                     autoFetchLyrics: true,
                     autoCheckUpdates: true
                   })
+                  const fresh = useSettings.getState().settings
+                  if (fresh) {
+                    usePlayer.setState({ volume: fresh.volume, muted: !!fresh.muted })
+                    engine.setVolume(fresh.volume, !!fresh.muted)
+                    void usePlayer.getState().setOutputDevice('default')
+                  }
                   toast('Preferences reset to defaults.', 'success')
                 }
               })
@@ -587,38 +684,95 @@ function DataSection(): React.JSX.Element {
   )
 }
 
-const SHORTCUTS: Array<[string, string]> = [
-  ['Space', 'Play / pause'],
-  ['Ctrl + Right', 'Next track'],
-  ['Ctrl + Left', 'Previous track'],
-  ['Ctrl + Up / Down', 'Volume up / down'],
-  ['M', 'Mute / unmute'],
-  ['S', 'Toggle shuffle'],
-  ['R', 'Cycle repeat mode'],
-  ['Q', 'Open / close the queue'],
-  ['L', 'Open Now Playing & lyrics'],
-  ['E', 'Open the equaliser'],
-  ['F', 'Toggle favourite on the current song'],
-  ['Ctrl + K or Ctrl + F', 'Global search'],
-  ['Ctrl + O', 'Import music files'],
-  ['Ctrl + Shift + O', 'Import a folder'],
-  ['Ctrl + ,', 'Open Settings'],
-  ['Esc', 'Close overlays and dialogs'],
-  ['Media keys', 'Play/pause, next, previous and stop — work system-wide on Windows']
-]
-
 function ShortcutsSection(): React.JSX.Element {
+  const s = useSettings((st) => st.settings)!
+  const update = useSettings((st) => st.update)
+  const toast = useUI((st) => st.toast)
+  const [recording, setRecording] = useState<string | null>(null)
+  const map = useMemo(() => effectiveShortcuts(s.shortcuts), [s.shortcuts])
+
+  useEffect(() => {
+    if (!recording) return
+    const onKey = (e: KeyboardEvent): void => {
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.key === 'Escape') {
+        setRecording(null)
+        return
+      }
+      if (e.key === 'Backspace' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
+        void update({ shortcuts: { ...map, [recording]: '' } })
+        setRecording(null)
+        toast('Shortcut cleared.', 'info')
+        return
+      }
+      const combo = eventToCombo(e)
+      if (!combo) return
+      const key = comboKey(combo)
+      if (recording !== 'search' && key === comboKey('Ctrl+F')) {
+        toast('Ctrl + F is kept for search.', 'error')
+        return
+      }
+      const clash = SHORTCUT_DEFS.find((d) => d.id !== recording && map[d.id] && comboKey(map[d.id]) === key)
+      if (clash) {
+        toast('That combination is already used by “' + clash.label + '”.', 'error')
+        return
+      }
+      void update({ shortcuts: { ...map, [recording]: combo } })
+      setRecording(null)
+      toast('Shortcut saved.', 'success')
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [recording, map, update, toast])
+
   return (
-    <Card title="Keyboard shortcuts" description="Shortcuts work when text fields are not focused. Media keys work anywhere in Windows.">
-      <div className="grid gap-1.5 md:grid-cols-2">
-        {SHORTCUTS.map(([key, action]) => (
-          <div key={key} className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.05] bg-white/[0.025] px-3.5 py-2.5">
-            <span className="text-xs text-white/65">{action}</span>
-            <kbd className="shrink-0 rounded-lg border border-white/10 bg-black/25 px-2 py-1 text-[11px] font-semibold text-white/70">{key}</kbd>
+    <>
+      <Card
+        title="Keyboard shortcuts"
+        description="Click Change, then press the keys you want. Esc cancels. Backspace clears a shortcut. Shortcuts never fire while you type in a text field. Media keys are system-wide and stay in Startup & System."
+      >
+        <div className="mb-3 flex justify-end">
+          <button className="btn-ghost !py-1.5 !text-xs" onClick={() => void update({ shortcuts: {} })} title="Restore every shortcut to its default keys">
+            <RotateCcw className="h-3.5 w-3.5" /> Reset to defaults
+          </button>
+        </div>
+        <div className="grid gap-1.5 md:grid-cols-2">
+          {SHORTCUT_DEFS.map((def) => (
+            <div key={def.id} className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.05] bg-white/[0.025] px-3.5 py-2.5">
+              <span className="text-xs text-white/65">{def.label}</span>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {recording === def.id ? (
+                  <span className="rounded-lg border border-[color:var(--accent)] bg-[color:var(--accent-soft)] px-2 py-1 text-[11px] font-semibold text-white">Press keys…</span>
+                ) : map[def.id] ? (
+                  <kbd className="rounded-lg border border-white/10 bg-black/25 px-2 py-1 text-[11px] font-semibold text-white/70">{comboLabel(map[def.id])}</kbd>
+                ) : (
+                  <span className="text-[11px] text-white/30">Not set</span>
+                )}
+                <button
+                  className="btn-ghost !px-2.5 !py-1 !text-[11px]"
+                  onClick={() => setRecording(recording === def.id ? null : def.id)}
+                  aria-label={`Change shortcut for ${def.label}`}
+                >
+                  {recording === def.id ? 'Cancel' : 'Change'}
+                </button>
+              </div>
+            </div>
+          ))}
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.05] bg-white/[0.025] px-3.5 py-2.5">
+            <span className="text-xs text-white/65">Close overlays and dialogs</span>
+            <kbd className="shrink-0 rounded-lg border border-white/10 bg-black/25 px-2 py-1 text-[11px] font-semibold text-white/70">Esc</kbd>
           </div>
-        ))}
-      </div>
-    </Card>
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.05] bg-white/[0.025] px-3.5 py-2.5">
+            <span className="text-xs text-white/65">Media keys (play/pause, next, previous, stop)</span>
+            <kbd className="shrink-0 rounded-lg border border-white/10 bg-black/25 px-2 py-1 text-[11px] font-semibold text-white/70">System-wide</kbd>
+          </div>
+        </div>
+        <p className="mt-3 text-[11px] leading-relaxed text-white/35">
+          Ctrl + F always opens search as a spare key. Press ? at any time to open the shortcut list. Full details are in docs/SHORTCUTS.md.
+        </p>
+      </Card>
+    </>
   )
 }
 
@@ -777,9 +931,12 @@ export function SettingsPage(): React.JSX.Element {
           {section === 'appearance' && <AppearanceSection />}
           {section === 'playback' && <PlaybackSection />}
           {section === 'audio' && (
-            <Card title="Audio & Equalizer" description="A real 10-band equaliser built on Web Audio biquad filters. It shapes every local track you play.">
-              <EqualizerPanel />
-            </Card>
+            <>
+              <AudioOutputCard />
+              <Card title="Audio & Equalizer" description="A real 10-band equaliser built on Web Audio biquad filters. It shapes every local track you play.">
+                <EqualizerPanel />
+              </Card>
+            </>
           )}
           {section === 'library' && <LibrarySection />}
           {section === 'downloads' && <DownloadsSection />}
@@ -791,7 +948,6 @@ export function SettingsPage(): React.JSX.Element {
           {section === 'about' && <AboutSection />}
         </motion.div>
       </div>
-      <Activity className="hidden" />
     </div>
   )
 }

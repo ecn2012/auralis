@@ -2,6 +2,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { UploadCloud } from 'lucide-react'
 import { isAudioFile } from '@shared/url-detect'
+import { effectiveShortcuts, matchShortcut } from '@shared/shortcuts'
+import { retimeLine } from '@shared/lrc'
+import type { Song } from '@shared/types'
 import { useUI } from './store/ui'
 import { useSettings } from './store/settings'
 import { initLibrarySubscriptions, useLibrary } from './store/library'
@@ -343,6 +346,7 @@ export default function App(): React.JSX.Element {
   }, [current, isPlaying, isMini])
 
   // ---------- Keyboard shortcuts ----------
+  // The key combinations are configurable (Settings → Keyboard Shortcuts). Text fields keep their keys.
   useEffect(() => {
     if (isMini) return
     const onKey = (e: KeyboardEvent): void => {
@@ -350,89 +354,79 @@ export default function App(): React.JSX.Element {
       const typing = !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)
       const ui = useUI.getState()
       const p = usePlayer.getState()
-      const mod = e.ctrlKey || e.metaKey
-      const key = e.key.toLowerCase()
-
       if (e.key === 'Escape') {
         if (ui.contextMenu) ui.openContextMenu(null)
-        else if (ui.searchOpen || ui.queueOpen || ui.nowPlayingOpen || ui.eqOpen) {
-          if (ui.searchOpen) ui.setPanel('searchOpen', false)
-          if (ui.queueOpen) ui.setPanel('queueOpen', false)
-          if (ui.nowPlayingOpen) ui.setPanel('nowPlayingOpen', false)
-          if (ui.eqOpen) ui.setPanel('eqOpen', false)
-        }
+        else if (ui.searchOpen || ui.queueOpen || ui.nowPlayingOpen || ui.eqOpen || ui.shortcutsOpen) ui.closeOverlays()
         return
       }
       if (typing) return
-
-      if (mod && (key === 'k' || key === 'f')) {
-        e.preventDefault()
-        ui.setPanel('searchOpen', true)
-        return
-      }
-      if (mod && e.key === ',') {
-        e.preventDefault()
-        ui.navigate('settings')
-        return
-      }
-      if (mod && key === 'o') {
-        e.preventDefault()
-        if (e.shiftKey) {
-          void window.auralis.library.importFolder().then((res) => {
-            if (res) ui.toast(res.added ? `Imported ${res.added} tracks from the folder.` : 'No new tracks found in that folder.', res.added ? 'success' : 'info')
-          })
-        } else {
-          void window.auralis.library.importFiles().then((res) => {
-            if (res) ui.toast(res.added ? `Imported ${res.added} tracks.` : 'No new tracks were added.', res.added ? 'success' : 'info')
-          })
-        }
-        return
-      }
-      if (mod && e.key === 'ArrowRight') {
-        e.preventDefault()
-        p.next()
-        return
-      }
-      if (mod && e.key === 'ArrowLeft') {
-        e.preventDefault()
-        p.prev()
-        return
-      }
-      if (mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-        e.preventDefault()
-        p.setVolume(p.volume + (e.key === 'ArrowUp' ? 0.05 : -0.05))
-        return
-      }
-      if (mod || e.altKey) return
-
-      switch (key) {
-        case ' ':
-          e.preventDefault()
+      const action = matchShortcut(e, useSettings.getState().settings?.shortcuts || {})
+      if (!action) return
+      e.preventDefault()
+      const settings = useSettings.getState().settings
+      switch (action) {
+        case 'toggle':
           p.toggle()
           break
-        case 'm':
+        case 'next':
+          p.next()
+          break
+        case 'prev':
+          p.prev()
+          break
+        case 'volumeUp':
+          p.adjustVolume(0.05)
+          break
+        case 'volumeDown':
+          p.adjustVolume(-0.05)
+          break
+        case 'mute':
           p.toggleMute()
           break
-        case 's':
+        case 'shuffle':
           p.toggleShuffle()
           break
-        case 'r':
+        case 'repeat':
           p.cycleRepeat()
           break
-        case 'q':
+        case 'queue':
           ui.setPanel('queueOpen', !ui.queueOpen)
           break
-        case 'l':
+        case 'nowPlaying':
           ui.setPanel('nowPlayingOpen', !ui.nowPlayingOpen)
           break
-        case 'e':
+        case 'equalizer':
           ui.setPanel('eqOpen', !ui.eqOpen)
           break
-        case 'f': {
+        case 'visualizer':
+          if (!settings) break
+          void useSettings.getState().update({ showVisualizer: !settings.showVisualizer })
+          ui.toast(settings.showVisualizer ? 'Visualiser hidden.' : 'Visualiser shown.', 'info')
+          break
+        case 'shortcuts':
+          ui.setPanel('shortcutsOpen', !ui.shortcutsOpen)
+          break
+        case 'favorite': {
           const c = p.current
           if (c) void window.auralis.library.setFavorite(c.id, !c.favorite)
           break
         }
+        case 'search':
+          ui.setPanel('searchOpen', true)
+          break
+        case 'settings':
+          ui.navigate('settings')
+          break
+        case 'importFiles':
+          void window.auralis.library.importFiles().then((res) => {
+            if (res) ui.toast(res.added ? 'Imported ' + res.added + ' tracks.' : 'No new tracks were added.', res.added ? 'success' : 'info')
+          })
+          break
+        case 'importFolder':
+          void window.auralis.library.importFolder().then((res) => {
+            if (res) ui.toast(res.added ? 'Imported ' + res.added + ' tracks from the folder.' : 'No new tracks found in that folder.', res.added ? 'success' : 'info')
+          })
+          break
       }
     }
     window.addEventListener('keydown', onKey)
@@ -532,6 +526,7 @@ export default function App(): React.JSX.Element {
           duration: st.duration,
           volume: st.volume,
           muted: st.muted,
+          outputDevice: st.outputDevice,
           shuffle: st.shuffle,
           repeat: st.repeat,
           error: st.error,
@@ -544,6 +539,21 @@ export default function App(): React.JSX.Element {
       pause: (): void => usePlayer.getState().pause(),
       seek: (t: number): void => usePlayer.getState().seek(t),
       setVolume: (v: number): void => usePlayer.getState().setVolume(v),
+      toggleMute: (): void => usePlayer.getState().toggleMute(),
+      adjustVolume: (delta: number): void => usePlayer.getState().adjustVolume(delta),
+      setOutputDevice: (id: string): Promise<boolean> => usePlayer.getState().setOutputDevice(id),
+      shortcuts: (): Record<string, string> => effectiveShortcuts(useSettings.getState().settings?.shortcuts || {}),
+      openShortcuts: (): void => useUI.setState({ shortcutsOpen: true }),
+      retimeLyric: async (songId: number, lineIndex: number, time: number): Promise<Song | null> => {
+        await useLibrary.getState().refresh()
+        const song = useLibrary.getState().songs.find((x) => x.id === songId)
+        if (!song?.lyrics) return null
+        const next = retimeLine(song.lyrics, lineIndex, time)
+        if (!next) return null
+        const updated = await window.auralis.lyrics.save(song.id, next, true)
+        if (updated) usePlayer.getState().syncSong(updated)
+        return updated
+      },
       next: (): void => usePlayer.getState().next(),
       prev: (): void => usePlayer.getState().prev(),
       toggleShuffle: (): void => usePlayer.getState().toggleShuffle(),

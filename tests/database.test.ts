@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { SCHEMA_VERSION, openDb, openDbDetailed, type Db } from '../src/main/db'
@@ -193,5 +193,45 @@ describe('database reliability', () => {
     expect(hm.list().length).toBe(0)
     expect(hist.get<{ play_count: number }>('SELECT play_count FROM songs WHERE id = ?', [id])?.play_count).toBe(0)
     hist.close()
+  })
+})
+
+describe('Phase 4 library copy', () => {
+  it('opens a copy of a v2 library without a migration and keeps all data', async () => {
+    const src = join(dir, 'phase4-source.db')
+    const d = await openDb(src)
+    const songId = insertSong(d, 'Lyric Song')
+    d.run(
+"UPDATE songs SET lyrics = ?, lyrics_synced = 1, play_count = 4, last_played_at = 123, favorite = 1 WHERE id = ?",
+      ['[00:01.00] Hello', songId]
+    )
+    d.run("INSERT INTO playlists (name, created_at, updated_at) VALUES ('Copy List', 5, 5)")
+    d.run('INSERT INTO playlist_songs (playlist_id, song_id, position, added_at) VALUES (1, ?, 0, 5)', [songId])
+    d.run("INSERT INTO playlist_folders (name, position, created_at, updated_at) VALUES ('Copy Folder', 0, 5, 5)")
+    d.run('INSERT INTO history (song_id, played_at, duration_played) VALUES (?, 100, 45)', [songId])
+    d.run("INSERT INTO settings (key, value) VALUES ('app', ?)", [
+      JSON.stringify({ theme: 'ocean', volume: 0.35, muted: true, visualizerStyle: 'mirror', showRemainingTime: true, audioOutput: 'default', shortcuts: { mute: 'Ctrl+Alt+M' }, recentQueues: [{ playlistId: 1, name: 'Copy List', songIds: [songId], at: 10 }] })
+    ])
+    d.close()
+    const copy = join(dir, 'phase4-copy.db')
+    copyFileSync(src, copy)
+    const opened = await openDbDetailed(copy)
+    expect(opened.backupPath).toBeNull()
+    expect(opened.db.get<{ user_version: number }>('PRAGMA user_version')?.user_version).toBe(SCHEMA_VERSION)
+    expect(opened.db.get<{ integrity_check: string }>('PRAGMA integrity_check')?.integrity_check).toBe('ok')
+    const song = opened.db.get<any>('SELECT * FROM songs WHERE id = ?', [songId])
+    expect(song?.lyrics).toBe('[00:01.00] Hello')
+    expect(song?.lyrics_synced).toBe(1)
+    expect(song?.play_count).toBe(4)
+    expect(song?.favorite).toBe(1)
+    expect(opened.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM playlist_songs WHERE playlist_id = 1')?.n).toBe(1)
+    expect(opened.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM playlist_folders')?.n).toBe(1)
+    expect(opened.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM history')?.n).toBe(1)
+    const stored = JSON.parse(opened.db.get<{ value: string }>("SELECT value FROM settings WHERE key = 'app'")?.value || '{}')
+    expect(stored.muted).toBe(true)
+    expect(stored.visualizerStyle).toBe('mirror')
+    expect(stored.showRemainingTime).toBe(true)
+    expect(stored.recentQueues).toHaveLength(1)
+    opened.db.close()
   })
 })

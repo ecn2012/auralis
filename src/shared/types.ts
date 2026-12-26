@@ -241,6 +241,8 @@ export interface AppSettings {
   /** Recently saved queues, newest first. */
   recentQueues: Array<{ playlistId: number; name: string; songIds: number[]; at: number }>
   volume: number
+  /** True when playback is muted. Saved with the volume so it survives a restart. */
+  muted: boolean
   eqEnabled: boolean
   eqBands: number[]
   eqPreset: string
@@ -261,7 +263,13 @@ export interface AppSettings {
   syncEnabled: boolean
   syncServerUrl: string
   showVisualizer: boolean
-  visualizerStyle: 'bars' | 'wave' | 'circular' | 'spectrum'
+  visualizerStyle: 'bars' | 'wave' | 'circular' | 'spectrum' | 'mirror' | 'particles'
+  /** Output device id for playback. "default" uses the system output. */
+  audioOutput: string
+  /** User overrides for the in-app keyboard shortcuts (id → key combination). */
+  shortcuts: Record<string, string>
+  /** Show the remaining time instead of the duration in the player bar and Now Playing. */
+  showRemainingTime: boolean
   autoFetchLyrics: boolean
   autoCheckUpdates: boolean
   activeProfileId: number | null

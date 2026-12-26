@@ -167,3 +167,68 @@ describe('settings persistence and validation', () => {
     expect(loaded.recentQueues).toEqual([])
   })
 })
+
+describe('Phase 4 settings', () => {
+  it('has safe defaults for mute, remaining time, visualiser styles, output device and shortcuts', () => {
+    const defaults = defaultSettings(musicDir)
+    expect(defaults.audioOutput).toBe('default')
+    expect(defaults.showRemainingTime).toBe(false)
+    expect(defaults.muted).toBe(false)
+    expect(defaults.shortcuts.toggle).toBe('Space')
+    expect(defaults.shortcuts.search).toBe('Ctrl+K')
+  })
+
+  it('saves and reloads the new keys and cleans shortcut values', () => {
+    const store = new SettingStore(db!, musicDir)
+    const saved = store.update({
+      muted: true,
+      showRemainingTime: true,
+      visualizerStyle: 'mirror',
+      audioOutput: 'device-123',
+      shortcuts: { mute: 'Ctrl+Alt+M', toggle: 'Ctrl+Alt+P', shuffle: 'Ctrl+Alt+P', volumeUp: 'nonsense' }
+    })
+    expect(saved.muted).toBe(true)
+    expect(saved.shortcuts.mute).toBe('Ctrl+Alt+M')
+    expect(saved.shortcuts.toggle).toBe('Ctrl+Alt+P')
+    expect(saved.shortcuts.shuffle).toBe('S')
+    expect(saved.shortcuts.volumeUp).toBe('Ctrl+Up')
+    const loaded = loadSettings(db!, musicDir)
+    expect(loaded.muted).toBe(true)
+    expect(loaded.showRemainingTime).toBe(true)
+    expect(loaded.visualizerStyle).toBe('mirror')
+    expect(loaded.audioOutput).toBe('device-123')
+    expect(loaded.shortcuts.mute).toBe('Ctrl+Alt+M')
+    expect(loaded.shortcuts.toggle).toBe('Ctrl+Alt+P')
+    expect(loaded.shortcuts.search).toBe('Ctrl+K')
+    store.update({ muted: false, showRemainingTime: false, visualizerStyle: 'bars', audioOutput: 'default', shortcuts: {} })
+  })
+
+  it('rejects invalid Phase 4 values and keeps the previous good value', () => {
+    const store = new SettingStore(db!, musicDir)
+    store.update({ visualizerStyle: 'particles', audioOutput: 'device-ok' })
+    const kept = store.update({ visualizerStyle: 'spiral' as never, audioOutput: '' })
+    expect(kept.visualizerStyle).toBe('particles')
+    expect(kept.audioOutput).toBe('device-ok')
+    expect(store.update({ audioOutput: 42 as never }).audioOutput).toBe('device-ok')
+    expect(store.update({ audioOutput: 'x'.repeat(600) }).audioOutput).toBe('device-ok')
+    expect(store.update({ showRemainingTime: 'yes' as never }).showRemainingTime).toBe(false)
+    expect(store.update({ muted: 'yes' as never }).muted).toBe(false)
+    store.update({ visualizerStyle: 'bars', audioOutput: 'default' })
+  })
+
+  it('loads settings stored before Phase 4 with the new defaults', () => {
+    db!.run("INSERT INTO settings (key, value) VALUES ('app', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [
+      JSON.stringify({ theme: 'violet', volume: 0.4, visualizerStyle: 'circular' })
+    ])
+    const loaded = loadSettings(db!, musicDir)
+    expect(loaded.theme).toBe('violet')
+    expect(loaded.visualizerStyle).toBe('circular')
+    expect(loaded.volume).toBeCloseTo(0.4)
+    expect(loaded.audioOutput).toBe('default')
+    expect(loaded.showRemainingTime).toBe(false)
+    expect(loaded.muted).toBe(false)
+    expect(loaded.shortcuts.toggle).toBe('Space')
+    expect(loaded.shortcuts.search).toBe('Ctrl+K')
+    db!.run("DELETE FROM settings WHERE key = 'app'")
+  })
+})

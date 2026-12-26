@@ -42,6 +42,8 @@ interface PlayerState {
   duration: number
   volume: number
   muted: boolean
+  /** Output device id the audio is routed to. "default" is the system output. */
+  outputDevice: string
   shuffle: boolean
   repeat: RepeatMode
   sleepEndsAt: number | null
@@ -66,6 +68,10 @@ interface PlayerState {
   seek(time: number): void
   setVolume(v: number): void
   toggleMute(): void
+  /** Raises or lowers the volume by a step (0.05), clamped to 0..1. */
+  adjustVolume(delta: number): void
+  /** -1 when the active track cannot be paused/resumed, 0 when idle, 1 when playing. */
+  setOutputDevice(deviceId: string): Promise<boolean>
   toggleShuffle(): void
   cycleRepeat(): void
   setRepeat(mode: RepeatMode): void
@@ -148,6 +154,15 @@ function persistResume(): void {
       .catch(() => {})
   }, 600)
 }
+
+/** When the app was last sent to the background; used to resume safely after an interruption. */
+let hiddenAt = 0
+/** True when the system paused playback while the window was hidden; resumes when visible again. */
+let interruptedByHide = false
+/** True while the user has paused; system interruptions never override a manual pause. */
+let manualPause = false
+
+/** Clears the manual-pause flag whenever a new track starts or playback is requested. */
 
 function crossfadeSetting(): number {
   const settings = useSettings.getState().settings
@@ -242,12 +257,15 @@ function cancelCrossfade(restoreVolume = true): void {
   run.done = true
   if (run.timer) clearInterval(run.timer)
   if (run.timeout) clearTimeout(run.timeout)
+  engine.setFadeActive(false)
   const other = engine.inactive
   other.pause()
   other.volume = 0
   if (restoreVolume) {
-    engine.active.volume = playbackVolume()
+    engine.setVolume(playbackVolume(), usePlayer.getState().muted)
     if (!run.fromEl.paused) run.fromEl.pause()
+  } else {
+    engine.active.volume = playbackVolume()
   }
   if (usePlayer.getState().crossfading) usePlayer.setState({ crossfading: false })
 }
@@ -281,6 +299,7 @@ function beginCrossfade(seconds: number, auto: boolean): void {
   const started = crossfadeNext(run, auto)
   if (!started) return
   crossfade = run
+  engine.setFadeActive(true)
   usePlayer.setState({ crossfading: true })
   const tick = (): void => {
     if (crossfade !== run || run.done) return
@@ -323,7 +342,8 @@ function finishCrossfade(run: CrossfadeRun): void {
   } catch {}
   // The incoming element now has the live source: swap so `engine.active` is that element.
   if (engine.inactive === toEl) engine.swap()
-  engine.active.volume = playbackVolume()
+  engine.setFadeActive(false)
+  engine.setVolume(playbackVolume(), usePlayer.getState().muted)
   usePlayer.setState({ crossfading: false, isPlaying: !engine.active.paused, loading: false })
 }
 
@@ -380,6 +400,8 @@ function crossfadeNext(run: CrossfadeRun, auto: boolean): boolean {
 function loadTrack(song: Song, autoplay: boolean): void {
   // A manual track change or new play selection always cancels a crossfade in progress.
   if (crossfade) cancelCrossfade(false)
+  manualPause = false
+  interruptedByHide = false
   crossfadeDone = false
   loadToken++
   const token = loadToken
@@ -556,6 +578,7 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
   duration: 0,
   volume: 0.8,
   muted: false,
+  outputDevice: 'default',
   shuffle: false,
   repeat: 'off',
   sleepEndsAt: null,
@@ -662,6 +685,7 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
       loadTrack(current, true)
       return
     }
+    manualPause = false
     const el = engine.active
     if (!el.src && current.path) el.src = mediaUrl(current.path) || ''
     const token = loadToken
@@ -669,6 +693,7 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
   },
 
   pause() {
+    manualPause = true
     if (crossfade && !crossfade.done) {
       // Pausing in the middle of a crossfade: the incoming track is the current one, so keep
       // the fade state but stop both elements. Resuming finishes from the same point.
@@ -739,28 +764,37 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
 
   setVolume(v) {
     const vol = clamp01(v)
-    set({ volume: vol, muted: vol > 0 ? false : get().muted })
-    if (vol > 0) engine.active.muted = false
-    // During a crossfade both elements are in use: the fade controller keeps the curve.
-    if (crossfade && !crossfade.done) {
-      crossfade.targetVolume = playbackVolume()
-    } else {
-      engine.active.muted = get().muted
-      engine.active.volume = playbackVolume()
-    }
+    const muted = vol > 0 ? false : get().muted
+    set({ volume: vol, muted })
+    // During a crossfade the engine keeps the fade curve; the new level applies when the fade ends.
+    engine.setVolume(vol, muted)
+    if (crossfade && !crossfade.done) crossfade.targetVolume = playbackVolume()
     if (volumeTimer) clearTimeout(volumeTimer)
-    volumeTimer = setTimeout(() => void useSettings.getState().update({ volume: vol }).catch(() => {}), 250)
+    volumeTimer = setTimeout(() => void useSettings.getState().update({ volume: vol, muted }).catch(() => {}), 250)
+  },
+
+  adjustVolume(delta) {
+    get().setVolume(get().volume + delta)
   },
 
   toggleMute() {
     const muted = !get().muted
     set({ muted })
-    if (crossfade && !crossfade.done) {
-      crossfade.targetVolume = muted ? 0 : clamp01(get().volume)
-      crossfade.fromEl.muted = muted
-    } else {
-      engine.active.muted = muted
+    engine.setVolume(muted ? 0 : get().volume, muted)
+    if (crossfade && !crossfade.done) crossfade.targetVolume = playbackVolume()
+    // Mute is remembered with the volume, so it survives a restart.
+    if (volumeTimer) clearTimeout(volumeTimer)
+    volumeTimer = setTimeout(() => void useSettings.getState().update({ volume: get().volume, muted }).catch(() => {}), 100)
+  },
+
+  async setOutputDevice(deviceId) {
+    const id = deviceId || 'default'
+    const ok = await engine.setOutputDevice(id)
+    if (ok) {
+      set({ outputDevice: id })
+      void useSettings.getState().update({ audioOutput: id }).catch(() => {})
     }
+    return ok
   },
 
   toggleShuffle() {
@@ -869,8 +903,16 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
   },
 
   restoreSession(songs, settings) {
-    set({ volume: settings.volume, muted: false })
-    engine.active.volume = settings.volume
+    // Persisted volume, mute and output device are applied again on every launch.
+    set({ volume: settings.volume, muted: !!settings.muted, outputDevice: settings.audioOutput || 'default' })
+    engine.setVolume(settings.volume, !!settings.muted)
+    if (settings.audioOutput && settings.audioOutput !== 'default') {
+      void engine.setOutputDevice(settings.audioOutput).then((ok) => {
+        if (ok) return
+        usePlayer.setState({ outputDevice: 'default' })
+        useUI.getState().toast('The saved audio output device is not available. Using the system default instead.', 'info')
+      })
+    }
     if (!settings.resumePlayback || !settings.lastTrackId) return
     const song = songs.find((s) => s.id === settings.lastTrackId)
     if (!song || !isPlayableLocal(song)) return
@@ -960,6 +1002,10 @@ function wireElement(el: HTMLAudioElement, isLive: () => boolean): void {
   el.addEventListener('pause', () => {
     if (!isLive()) return
     if (crossfade && el === crossfade.fromEl) return
+    const stNow = usePlayer.getState()
+    // Chromium can pause playback when the session is interrupted (sleep, device removed, hidden window).
+    // Remember it so the play resumes after the interruption, but never override a manual pause.
+    if (!manualPause && !el.ended && stNow.current && !stNow.error && document.hidden) interruptedByHide = true
     usePlayer.setState({ isPlaying: false })
     const st = usePlayer.getState()
     // Ignore pause events fired while a different track is being loaded.
@@ -990,6 +1036,35 @@ function wireElement(el: HTMLAudioElement, isLive: () => boolean): void {
       // Incoming crossfade track failed: stop the fade and move on with the normal error path.
       cancelCrossfade(true)
       handleTrackError()
+    }
+  })
+}
+
+// ---------- Audio interruption handling ----------
+// If the system suspends audio (sleep, device change, focus change) while a track should be
+// playing, the player shows a clear state and resumes when the app is visible again.
+// A manual pause is never overridden.
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      hiddenAt = Date.now()
+      return
+    }
+    hiddenAt = 0
+    const st = usePlayer.getState()
+    if (interruptedByHide && st.current && !manualPause && isPlayableLocal(st.current)) {
+      interruptedByHide = false
+      void startPlayback(loadToken)
+    }
+  })
+  ;(window as unknown as EventTarget).addEventListener('pageshow', () => {
+    if (!hiddenAt) return
+    hiddenAt = 0
+    const st = usePlayer.getState()
+    if (st.error && st.current && isPlayableLocal(st.current) && !manualPause) {
+      // The audio element reported an error while the window was in the background: retry once.
+      loadTrack(st.current, true)
     }
   })
 }

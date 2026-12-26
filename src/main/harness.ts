@@ -403,6 +403,71 @@ export async function runHarness(win: BrowserWindow, ctx: IpcContext): Promise<v
         check('sync.run', runAgain?.state === 'synced', JSON.stringify({ state: runAgain?.state, message: runAgain?.message }))
       }
 
+      // 12. Phase 4: player controls, audio output, visualiser, shortcuts and lyrics timing
+      const p4Default = await js<any>(win, "window.auralis.settings.get()")
+      check(
+        'phase4.new settings have safe defaults',
+        p4Default?.showRemainingTime === false && p4Default?.audioOutput === 'default' && p4Default?.muted === false && typeof p4Default?.shortcuts === 'object',
+        JSON.stringify({ remaining: p4Default?.showRemainingTime, output: p4Default?.audioOutput, muted: p4Default?.muted })
+      )
+      const p4Visual = await js<any>(win, "window.auralis.settings.update({ visualizerStyle: 'particles', showVisualizer: true, showRemainingTime: true })")
+      const p4VisualBad = await js<any>(win, "window.auralis.settings.update({ visualizerStyle: 'spiral' })")
+      check(
+        'phase4.visualiser style and remaining time persist and validate',
+        p4Visual?.visualizerStyle === 'particles' && p4VisualBad?.visualizerStyle === 'particles' && p4Visual?.showRemainingTime === true && p4Visual?.showVisualizer === true,
+        JSON.stringify({ style: p4VisualBad?.visualizerStyle, remaining: p4Visual?.showRemainingTime })
+      )
+      const p4Short = await js<any>(win, "window.auralis.settings.update({ shortcuts: { toggle: 'Ctrl+Alt+Space', next: 'Ctrl+Alt+Right', mute: 'not-a-combo', prev: 'Ctrl+Alt+Space' } })")
+      check(
+        'phase4.shortcuts save, sanitize invalid keys and resolve duplicates',
+        p4Short?.shortcuts?.toggle === 'Ctrl+Alt+Space' && p4Short?.shortcuts?.next === 'Ctrl+Alt+Right' && p4Short?.shortcuts?.mute === 'M' && p4Short?.shortcuts?.prev === 'Ctrl+Left' && p4Short?.shortcuts?.search === 'Ctrl+K',
+        JSON.stringify({ toggle: p4Short?.shortcuts?.toggle, next: p4Short?.shortcuts?.next, mute: p4Short?.shortcuts?.mute, prev: p4Short?.shortcuts?.prev })
+      )
+      // Reset the overrides above, then check the real key handler in the renderer.
+      await js(win, "window.auralis.settings.update({ shortcuts: {} })")
+      await js(win, "window.__auralis?.reloadAll()")
+      await sleep(300)
+      const p4MuteBefore = await js<any>(win, "window.__auralis?.playerState().muted")
+      await js(win, "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true }))")
+      await sleep(350)
+      const p4MuteAfter = await js<any>(win, "window.__auralis?.playerState().muted")
+      const p4SavedMute = await js<any>(win, "window.auralis.settings.get()")
+      check(
+        'phase4.mute shortcut works and mute is saved with the volume',
+        p4MuteAfter === !p4MuteBefore && p4SavedMute?.muted === p4MuteAfter,
+        JSON.stringify({ before: p4MuteBefore, after: p4MuteAfter, saved: p4SavedMute?.muted })
+      )
+      const p4Typing = await js<boolean>(
+        win,
+        "(() => { const input = document.createElement('input'); input.type = 'text'; document.body.appendChild(input); input.focus(); const before = window.__auralis?.playerState().muted; input.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true })); const after = window.__auralis?.playerState().muted; input.remove(); return before === after })()"
+      )
+      check('phase4.shortcuts do not fire inside text inputs', p4Typing === true)
+      await js(win, "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true }))")
+      await sleep(250)
+      const p4Out = await js<any>(win, "window.__auralis?.setOutputDevice('missing-device-for-smoke')")
+      const p4OutState = await js<any>(win, "window.__auralis?.playerState()")
+      check(
+        'phase4.unavailable output device is rejected gracefully',
+        p4Out === false && p4OutState?.outputDevice === 'default',
+        JSON.stringify({ accepted: p4Out, output: p4OutState?.outputDevice })
+      )
+      const p4LyricsSaved = await js<any>(win, "window.auralis.lyrics.save(" + songA.id + ", 'First line\\nSecond line\\nThird line', false)")
+      const p4Retimed = await js<any>(win, "window.__auralis?.retimeLyric(" + songA.id + ", 1, 4.25)")
+      const p4LyricsReload = await js<any[]>(win, "window.auralis.library.list()")
+      const p4Stored = p4LyricsReload.find((x: any) => x.id === songA.id)
+      check(
+        'phase4.lyrics retime saves a timestamp for one line and keeps the others',
+        !!p4LyricsSaved && (p4Retimed?.lyrics || '').includes('[00:04.25] Second line') && (p4Retimed?.lyrics || '').includes('First line') && (p4Retimed?.lyrics || '').includes('Third line') && p4Retimed?.lyricsSynced === true && (p4Stored?.lyrics || '').includes('Second line'),
+        String(p4Retimed?.lyrics || '').replace(/\n/g, ' | ')
+      )
+      const p4Reload = await js<any>(win, "window.__auralis?.reloadAll().then(() => window.auralis.settings.get())")
+      check(
+        'phase4.new settings survive reload',
+        p4Reload?.visualizerStyle === 'particles' && p4Reload?.showRemainingTime === true,
+        JSON.stringify({ style: p4Reload?.visualizerStyle, remaining: p4Reload?.showRemainingTime })
+      )
+      await js(win, "window.auralis.settings.update({ showRemainingTime: false, visualizerStyle: 'bars' })")
+
       // 11. Persistence: DB file exists and has data
       check('database file exists', existsSync(join(app.getPath('userData'), 'auralis.db')))
       report.durationMs = Date.now() - new Date(report.startedAt as string).getTime()

@@ -4,12 +4,13 @@ import type { AppSettings } from '../shared/types'
 import { EQ_PRESETS, normalizeBands } from '../shared/eq'
 import { CROSSFADE_DEFAULT, isCrossfadeDuration, normalizeCrossfade } from '../shared/crossfade'
 import { sanitizeRecentQueues } from '../shared/queue'
+import { sanitizeShortcuts } from '../shared/shortcuts'
+import { isVisualizerStyle } from '../shared/player-extra'
 
 const SETTINGS_KEY = 'app'
 
 const THEMES: AppSettings['theme'][] = ['midnight', 'violet', 'ocean', 'ember']
 const REDUCED_MOTION: AppSettings['reducedMotion'][] = ['system', 'on', 'off']
-const VISUALIZER_STYLES: AppSettings['visualizerStyle'][] = ['bars', 'wave', 'circular', 'spectrum']
 const HEX_COLOR = /^#[0-9a-f]{6}$/i
 
 export function defaultSettings(userDataDir: string): AppSettings {
@@ -22,6 +23,7 @@ export function defaultSettings(userDataDir: string): AppSettings {
     gapless: true,
     recentQueues: [],
     volume: 0.8,
+    muted: false,
     eqEnabled: false,
     eqBands: [...EQ_PRESETS.Flat],
     eqPreset: 'Flat',
@@ -43,6 +45,9 @@ export function defaultSettings(userDataDir: string): AppSettings {
     syncServerUrl: 'http://127.0.0.1:8787',
     showVisualizer: true,
     visualizerStyle: 'bars',
+    audioOutput: 'default',
+    shortcuts: sanitizeShortcuts({}),
+    showRemainingTime: false,
     autoFetchLyrics: true,
     autoCheckUpdates: true,
     activeProfileId: null
@@ -62,15 +67,17 @@ export function sanitizeSettings(input: unknown, userDataDir: string): AppSettin
   if (!THEMES.includes(merged.theme)) merged.theme = defaults.theme
   if (typeof merged.accent !== 'string' || !HEX_COLOR.test(merged.accent)) merged.accent = defaults.accent
   const boolKeys: Array<keyof AppSettings> = [
-    'animations', 'eqEnabled', 'gapless', 'showVisualizer', 'autoFetchLyrics', 'autoCheckUpdates',
+    'animations', 'eqEnabled', 'muted', 'gapless', 'showVisualizer', 'autoFetchLyrics', 'autoCheckUpdates',
     'minimizeToTray', 'closeToTray', 'startMinimized', 'launchOnStartup', 'miniAlwaysOnTop',
-    'resumePlayback', 'globalShortcuts', 'syncEnabled', 'autoScanFolders', 'autoScanOnStartup'
+    'resumePlayback', 'globalShortcuts', 'syncEnabled', 'autoScanFolders', 'autoScanOnStartup', 'showRemainingTime'
   ]
   for (const key of boolKeys) {
     if (typeof merged[key] !== 'boolean') (merged as unknown as Record<string, unknown>)[key] = defaults[key]
   }
   if (!REDUCED_MOTION.includes(merged.reducedMotion)) merged.reducedMotion = defaults.reducedMotion
-  if (!VISUALIZER_STYLES.includes(merged.visualizerStyle)) merged.visualizerStyle = defaults.visualizerStyle
+  if (!isVisualizerStyle(merged.visualizerStyle)) merged.visualizerStyle = defaults.visualizerStyle
+  if (typeof merged.audioOutput !== 'string' || !merged.audioOutput || merged.audioOutput.length > 512) merged.audioOutput = defaults.audioOutput
+  merged.shortcuts = sanitizeShortcuts(merged.shortcuts)
 
   merged.eqBands = normalizeBands(merged.eqBands)
   if (!Array.isArray(merged.libraryFolders)) merged.libraryFolders = []
@@ -134,13 +141,13 @@ export function mergeAndSanitize(current: AppSettings, patch: Partial<AppSetting
   const validTypes: Partial<Record<keyof AppSettings, 'string' | 'boolean' | 'number' | 'object'>> = {
     theme: 'string', accent: 'string', animations: 'boolean', reducedMotion: 'string', crossfade: 'number',
     recentQueues: 'object',
-    gapless: 'boolean', volume: 'number', eqEnabled: 'boolean', eqBands: 'object', eqPreset: 'string',
+    gapless: 'boolean', volume: 'number', muted: 'boolean', eqEnabled: 'boolean', eqBands: 'object', eqPreset: 'string',
     customEqPresets: 'object', libraryFolders: 'object', autoScanFolders: 'boolean', autoScanOnStartup: 'boolean',
     downloadDir: 'string', minimizeToTray: 'boolean', closeToTray: 'boolean', startMinimized: 'boolean',
     launchOnStartup: 'boolean', miniAlwaysOnTop: 'boolean', resumePlayback: 'boolean', lastTrackId: 'number',
     lastPosition: 'number', globalShortcuts: 'boolean', syncEnabled: 'boolean', syncServerUrl: 'string',
-    showVisualizer: 'boolean', visualizerStyle: 'string', autoFetchLyrics: 'boolean', autoCheckUpdates: 'boolean',
-    activeProfileId: 'number'
+    showVisualizer: 'boolean', visualizerStyle: 'string', audioOutput: 'string', shortcuts: 'object', showRemainingTime: 'boolean',
+    autoFetchLyrics: 'boolean', autoCheckUpdates: 'boolean', activeProfileId: 'number'
   }
   for (const [key, value] of Object.entries(patch || {})) {
     const expected = validTypes[key as keyof AppSettings]
@@ -163,7 +170,8 @@ export function mergeAndSanitize(current: AppSettings, patch: Partial<AppSetting
   if (patchObj.theme !== undefined && !THEMES.includes(patchObj.theme as AppSettings['theme'])) sanitized.theme = current.theme
   if (patchObj.accent !== undefined && (typeof patchObj.accent !== 'string' || !HEX_COLOR.test(patchObj.accent))) sanitized.accent = current.accent
   if (patchObj.reducedMotion !== undefined && !REDUCED_MOTION.includes(patchObj.reducedMotion as AppSettings['reducedMotion'])) sanitized.reducedMotion = current.reducedMotion
-  if (patchObj.visualizerStyle !== undefined && !VISUALIZER_STYLES.includes(patchObj.visualizerStyle as AppSettings['visualizerStyle'])) sanitized.visualizerStyle = current.visualizerStyle
+  if (patchObj.visualizerStyle !== undefined && !isVisualizerStyle(patchObj.visualizerStyle)) sanitized.visualizerStyle = current.visualizerStyle
+  if (patchObj.audioOutput !== undefined && (typeof patchObj.audioOutput !== 'string' || !patchObj.audioOutput || patchObj.audioOutput.length > 512)) sanitized.audioOutput = current.audioOutput
   if (patchObj.volume !== undefined && (typeof patchObj.volume !== 'number' || !Number.isFinite(patchObj.volume))) sanitized.volume = current.volume
   if (patchObj.crossfade !== undefined && !isCrossfadeDuration(patchObj.crossfade)) sanitized.crossfade = current.crossfade
   return sanitized

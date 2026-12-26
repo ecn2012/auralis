@@ -19,7 +19,20 @@ Shortcuts work when a text field is not focused, unless noted.
 | `Ctrl` + `O` | Import music files |
 | `Ctrl` + `Shift` + `O` | Import a folder |
 | `Ctrl` + `,` | Open Settings |
+| `V` | Show / hide the visualiser |
+| `Shift` + `?` | Open the keyboard shortcut list |
 | `Esc` | Close overlays, dialogs and search |
+
+## Customising shortcuts
+
+Open **Settings → Keyboard Shortcuts** and press **Change** next to an action, then press the keys you want.
+
+- `Esc` cancels recording. `Backspace` clears a shortcut, so it does nothing until you set it again.
+- A combination that another action already uses is refused, and the conflicting action is named in a message.
+- **Reset to defaults** restores every shortcut.
+- Shortcuts never fire while you type in a text field, a search box or a drop-down list.
+- `Ctrl` + `F` always opens search as a spare key, even if you change or clear `Ctrl` + `K`. The recorder refuses to give `Ctrl` + `F` to another action.
+- Press `Shift` + `?` in the app to open the shortcut list overlay. The same list is in Settings → Keyboard Shortcuts.
 
 ## Media keys (system-wide)
 

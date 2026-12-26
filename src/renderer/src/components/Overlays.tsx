@@ -19,9 +19,11 @@ import {
   User
 } from 'lucide-react'
 import { hasTimestamps } from '@shared/lrc'
+import { SHORTCUTS, comboLabel, effectiveShortcuts } from '@shared/shortcuts'
 import type { Song } from '@shared/types'
 import { useLibrary } from '../store/library'
 import { usePlayer } from '../store/player'
+import { useSettings } from '../store/settings'
 import { useUI } from '../store/ui'
 import { Artwork } from './Artwork'
 import { Modal } from './Modal'
@@ -545,6 +547,45 @@ function ConfirmDialog(): React.JSX.Element {
   )
 }
 
+// ---------------- Keyboard shortcuts help ----------------
+
+function ShortcutsModal(): React.JSX.Element {
+  const open = useUI((s) => s.shortcutsOpen)
+  const close = (): void => useUI.getState().setPanel('shortcutsOpen', false)
+  const settings = useSettings((s) => s.settings)
+  const map = useMemo(() => effectiveShortcuts(settings?.shortcuts || {}), [settings?.shortcuts])
+  return (
+    <Modal
+      open={open}
+      onClose={close}
+      title="Keyboard shortcuts"
+      subtitle="Shortcuts work everywhere except inside text fields. Change them in Settings → Keyboard Shortcuts."
+      width="max-w-2xl"
+    >
+      <div className="grid gap-1.5 md:grid-cols-2">
+        {SHORTCUTS.map((def) => (
+          <div key={def.id} className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.05] bg-white/[0.025] px-3.5 py-2.5">
+            <span className="text-xs text-white/65">{def.label}</span>
+            {map[def.id] ? (
+              <kbd className="shrink-0 rounded-lg border border-white/10 bg-black/25 px-2 py-1 text-[11px] font-semibold text-white/70">{comboLabel(map[def.id])}</kbd>
+            ) : (
+              <span className="text-[11px] text-white/30">Not set</span>
+            )}
+          </div>
+        ))}
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.05] bg-white/[0.025] px-3.5 py-2.5">
+          <span className="text-xs text-white/65">Close overlays and dialogs</span>
+          <kbd className="shrink-0 rounded-lg border border-white/10 bg-black/25 px-2 py-1 text-[11px] font-semibold text-white/70">Esc</kbd>
+        </div>
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.05] bg-white/[0.025] px-3.5 py-2.5">
+          <span className="text-xs text-white/65">Media keys (system-wide, can be turned off)</span>
+          <kbd className="shrink-0 rounded-lg border border-white/10 bg-black/25 px-2 py-1 text-[11px] font-semibold text-white/70">Play / Next / Prev / Stop</kbd>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
 export function Overlays(): React.JSX.Element {
   return (
     <>
@@ -554,6 +595,7 @@ export function Overlays(): React.JSX.Element {
       <PlaylistPickerModal />
       <LyricsEditorModal />
       <ConfirmDialog />
+      <ShortcutsModal />
     </>
   )
 }

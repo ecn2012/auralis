@@ -80,6 +80,7 @@ export function EqualizerPanel(): React.JSX.Element {
           <button
             role="switch"
             aria-checked={enabled}
+            aria-label="Equaliser on or off"
             onClick={() => void update({ eqEnabled: !enabled })}
             className={`relative h-6 w-11 rounded-full transition-colors duration-200 ${enabled ? 'accent-gradient shadow-glow-sm' : 'bg-white/10'}`}
             title={enabled ? 'Equalizer on' : 'Equalizer off'}
@@ -92,7 +93,7 @@ export function EqualizerPanel(): React.JSX.Element {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <select className="input !w-44 !py-2" value={allPresets[settings.eqPreset] ? settings.eqPreset : 'Custom'} onChange={(e) => applyPreset(e.target.value)}>
+          <select className="input !w-44 !py-2" aria-label="Equaliser preset" value={allPresets[settings.eqPreset] ? settings.eqPreset : 'Custom'} onChange={(e) => applyPreset(e.target.value)}>
             {Object.keys(allPresets).map((name) => (
               <option key={name} value={name} className="bg-[#140f2c]">
                 {name}
@@ -105,18 +106,18 @@ export function EqualizerPanel(): React.JSX.Element {
               </option>
             )}
           </select>
-          <button className="icon-btn" onClick={reset} title="Reset to flat">
+          <button className="icon-btn" onClick={reset} title="Reset to flat" aria-label="Reset equaliser to flat">
             <RotateCcw className="h-4 w-4" />
           </button>
           {custom[settings.eqPreset] && (
-            <button className="btn-ghost !px-3 !py-1.5 !text-xs" onClick={() => void deleteCustom(settings.eqPreset)}>
+            <button className="btn-ghost !px-3 !py-1.5 !text-xs" title="Delete this custom preset" onClick={() => void deleteCustom(settings.eqPreset)}>
               Delete preset
             </button>
           )}
         </div>
       </div>
 
-      <div className={`mt-6 rounded-2xl border border-white/[0.06] bg-black/20 px-5 pb-5 pt-6 transition-opacity duration-300 ${enabled ? 'opacity-100' : 'opacity-55'}`}>
+      <div className={`mt-6 rounded-2xl border border-white/[0.06] bg-black/25 px-5 pb-5 pt-6 ring-1 ring-inset ring-white/[0.04] transition-opacity duration-300 ${enabled ? 'opacity-100' : 'opacity-55'}`}>
         <div className="flex items-end justify-between gap-2">
           {bands.map((value, i) => (
             <div key={EQ_FREQUENCIES[i]} className="flex flex-1 flex-col items-center gap-2">

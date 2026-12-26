@@ -46,8 +46,9 @@ interface UIState {
   nowPlayingOpen: boolean
   searchOpen: boolean
   eqOpen: boolean
+  shortcutsOpen: boolean
   sidebarCollapsed: boolean
-  setPanel(panel: 'queueOpen' | 'nowPlayingOpen' | 'searchOpen' | 'eqOpen', value: boolean): void
+  setPanel(panel: 'queueOpen' | 'nowPlayingOpen' | 'searchOpen' | 'eqOpen' | 'shortcutsOpen', value: boolean): void
   closeOverlays(): void
   toggleSidebar(): void
 
@@ -109,12 +110,13 @@ export const useUI = create<UIState>()((set, get) => ({
   nowPlayingOpen: false,
   searchOpen: false,
   eqOpen: false,
+  shortcutsOpen: false,
   sidebarCollapsed: false,
   setPanel(panel, value) {
     set({ [panel]: value } as Partial<UIState>)
   },
   closeOverlays() {
-    set({ queueOpen: false, nowPlayingOpen: false, searchOpen: false, eqOpen: false, contextMenu: null })
+    set({ queueOpen: false, nowPlayingOpen: false, searchOpen: false, eqOpen: false, shortcutsOpen: false, contextMenu: null })
   },
   toggleSidebar() {
     set({ sidebarCollapsed: !get().sidebarCollapsed })

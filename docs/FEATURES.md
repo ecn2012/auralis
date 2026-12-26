@@ -22,7 +22,9 @@ Everything listed here is implemented in the app. Where a feature depends on an 
 - Crossfade: off by default. Choose 2, 3, 5, 8 or 10 seconds in Settings → Playback behaviour. Near the end of a track, the next track fades in on the second element while the current track fades out (equal-power curve, so there is no volume jump and the EQ and visualiser keep working). Very short tracks (under 3 s) are not faded, and the fade is shortened for short tracks so it always ends before the track does. Skipping, pausing or choosing a new song cancels a fade cleanly; if the next file cannot play, the player stops the fade and skips to the next good track. Repeat one crossfades back into the same track.
 - Queue panel: add to queue, play next, reorder by drag, remove, clear (keeps the current track), save the queue as a playlist, and restore recently saved queues (the last 5 saved queues, in order).
 - Shuffle (reshuffle that keeps the current track first and avoids playing the just-played track again straight away), repeat off / all / one. Manual next always moves on; repeat one repeats only during automatic playback.
-- Seek bar with buffered progress, volume slider, mute.
+- Seek bar with buffered progress and accurate seeking. Elapsed time is shown on the left; the right side shows the total duration, or the time remaining when **Show remaining time** is on in Settings → Playback.
+- Volume slider (double-click it to mute) and mute. The mute state is saved with the volume, so it survives a restart. Pressing a volume key unmutes.
+- Audio output device: choose the system default or a connected output device from the speaker menu in the player bar, or in Settings → Audio & Equaliser. A build that cannot choose a device says so and plays on the system default. If a saved device is unplugged, playback falls back to the system default with a message.
 - Gapless-style preloading of the next queue track.
 - Resume where you left off on the next launch (configurable in Settings → Playback).
 - Sleep timer: 15/30/45/60/90/120 minutes or "end of current track", auto-cancels at the end.
@@ -32,7 +34,8 @@ Everything listed here is implemented in the app. Where a feature depends on an 
 
 - 10-band graphical equaliser (31 Hz – 16 kHz, ±12 dB) with presets: Flat, Bass Boost, Treble Boost, Vocal, Rock, Pop, Electronic, Pod, Loudness, Night.
 - Equaliser has a real Web Audio effect chain (`BiquadFilterNode`s) and an on/off switch.
-- Live visualiser with four styles: Bars, Wave, Circle, Spectrum. It reads real frequency/time-domain data from an `AnalyserNode` when audio is flowing, and stays idle otherwise.
+- Live visualiser with six styles: Bars, Wave, Circular, Spectrum, Mirror and Particles. It reads real frequency/time-domain data from an `AnalyserNode` when audio is flowing, and stays idle otherwise. It stops drawing while the window is hidden.
+- The visualiser can be hidden from the player bar, from Now Playing, with the `V` key, or with **Show visualiser** in Settings → Playback. The style and the on/off state are saved.
 - Volume normalisation is not applied — no fake processing.
 
 ## Lyrics
@@ -43,10 +46,14 @@ Everything listed here is implemented in the app. Where a feature depends on an 
 - Loaded from embedded tags or from a `.lrc` file next to the audio file, or saved per song in the database (with "Synced" flag).
 - Plain lyrics can be converted automatically to timed lines (LRC) when the duration is known.
 - The Now Playing view highlights the current line and scrolls with playback.
+- Re-time a lyric line: click the clock button on a line in Now Playing to give it the current playback position as its timestamp. Timed lines stay sorted.
+- **Add timestamps** turns plain lyrics into simple LRC lines spread over the track duration. Plain lines without a timestamp are kept when you re-time one line.
 
 ## Now Playing & mini player
 
-- Full Now Playing view with large artwork, visualiser, lyrics, favourite toggle, shuffle/repeat/seek and the queue.
+- Full Now Playing view with large artwork, visualiser and style picker, lyrics editor, favourite toggle, shuffle/repeat/seek and the queue.
+- Artwork fades between covers, shows a loader while the next image loads, and keeps the previous cover visible for a moment so there is no flash. A blurred copy of the cover is the background, with a smooth crossfade when the track changes.
+- Keyboard focus is visible on buttons, links, selects, checkboxes, sliders and tabs (focus ring).
 - Compact **mini player** window: always-on-top frameless strip that mirrors the main player (play/pause, previous/next, seek, favourite, open main window). It is controlled over IPC, so both windows stay in sync.
 - Minimise to tray: closing or minimising the main window hides it to the tray while music keeps playing (configurable in Settings → Startup & System).
 - System-wide media keys: MediaPlayPause, MediaNextTrack, MediaPreviousTrack, MediaStop (toggle in Settings → Startup & System).
@@ -82,15 +89,17 @@ See [ACCOUNTS_AND_SYNC.md](ACCOUNTS_AND_SYNC.md). Local-first accounts: register
 ## Settings
 
 - Appearance: 4 themes, 10 accent colours + custom colour, interface animations, reduced motion (follow Windows / always / never).
-- Playback: gapless preloading, remember playback position, show visualiser in Now Playing, and an explanation of how playback works.
-- Audio & Equaliser: equaliser enable, presets, custom presets and bands, visualiser style.
+- Playback: gapless preloading, remember playback position, show visualiser in Now Playing, visualiser style (six styles), show remaining time, and an explanation of how playback works.
+- Audio & Equaliser: output device (with an honest note when the build does not support device choice), equaliser enable, presets, custom presets and bands.
 - Music Library: library folders (scanned and watched while Auralis runs), auto-scan folders, scan on startup, rescan and remove-song actions.
 - Downloads: download destination folder and a summary of what can and cannot be downloaded.
 - Startup & System: launch at login, start minimised to tray, close to tray, minimise to tray, global media keys.
 - Mini Player: always on top.
 - Cloud Sync: server URL, enable/disable, sync now, status and last sync summary.
 - Data Management: storage locations with open-folder buttons; maintenance actions to clear listening history and reset preferences.
-- Keyboard Shortcuts and About Auralis (version, paths, credits).
+- Keyboard Shortcuts: the full shortcut list, a recorder (click Change, press keys, Esc cancels, Backspace clears, duplicates are refused) and Reset to defaults. System-wide media keys and `Esc` are listed too. Press `Shift` + `?` in the app to open the shortcut overlay.
+- Data Management → Reset preferences also resets remaining time, output device, shortcuts and mute.
+- About Auralis (version, paths, credits).
 
 ## Internationalisation
 

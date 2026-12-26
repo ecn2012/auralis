@@ -27,7 +27,7 @@ export const useSettings = create<SettingsState>()((set, get) => ({
     applyToDocument(settings, prefersReduced)
     engine.setEqEnabled(settings.eqEnabled)
     engine.setEqBands(settings.eqBands)
-    engine.audio.volume = settings.volume
+    engine.setVolume(settings.volume, false)
     set({ settings, loaded: true })
   },
   async update(patch) {
@@ -38,7 +38,6 @@ export const useSettings = create<SettingsState>()((set, get) => ({
       engine.setEqEnabled(next.eqEnabled)
       engine.setEqBands(next.eqBands)
     }
-    if ('volume' in patch) engine.audio.volume = next.volume
     set({ settings: next })
     return next
   }
